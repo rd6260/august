@@ -135,4 +135,51 @@ void main() {
     expect(find.byType(MessageActions), findsNothing);
     await close(t);
   });
+
+  testWidgets('the menu and scrolling leave the keyboard up', (t) async {
+    t.view.physicalSize = const Size(1170, 2532);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    c
+        .read(sessionProvider.notifier)
+        .set(c.read(sessionProvider).copyWith(locked: false));
+    await t.pumpWidget(
+      UncontrolledProviderScope(container: c, child: const AugustApp()),
+    );
+    await t.pump(const Duration(milliseconds: 600));
+    final composer = find.byType(EditableText).first;
+    await t.showKeyboard(composer);
+    await t.pump(const Duration(milliseconds: 300));
+    bool typing() =>
+        t.widget<EditableText>(composer).focusNode.hasFocus &&
+        t.testTextInput.isVisible;
+    expect(typing(), isTrue);
+
+    await t.longPress(find.text('grabbing the mangoes on the way').first);
+    for (var i = 0; i < 12; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byType(MessageActions), findsOneWidget);
+    expect(typing(), isTrue);
+
+    // Closed from outside, the keyboard is still there to type on.
+    await t.tapAt(const Offset(20, 300));
+    for (var i = 0; i < 12; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byType(MessageActions), findsNothing);
+    expect(typing(), isTrue);
+
+    await t.drag(
+      find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.up,
+      ),
+      const Offset(0, 300),
+    );
+    await t.pump(const Duration(milliseconds: 600));
+    expect(typing(), isTrue);
+    await close(t);
+  });
 }

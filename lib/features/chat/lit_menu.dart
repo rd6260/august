@@ -8,17 +8,17 @@ import '../../core/theme/v_palette.dart';
 import '../../core/widgets/v_glass.dart';
 import '../../core/widgets/v_ink.dart';
 import '../common/action_group.dart' show ActionRow;
-import '../common/overlay.dart';
 import '../common/reaction_bar.dart';
 import 'bubbles.dart';
 
 /// Pushes a [LitMenu] page. There's no slide: the page animates its own
-/// parts, so the message under it never moves.
+/// parts, so the message under it never moves. The keyboard stays as it
+/// is: the page doesn't take focus, so a half-typed message keeps it.
 Future<T?> pushLitMenu<T>(BuildContext context, WidgetBuilder builder) {
-  dropKeyboard();
   return Navigator.of(context, rootNavigator: true).push<T>(
     PageRouteBuilder<T>(
       opaque: false,
+      requestFocus: false,
       barrierColor: VColors.transparent,
       transitionDuration: const Duration(milliseconds: 220),
       reverseTransitionDuration: const Duration(milliseconds: 150),
@@ -136,7 +136,13 @@ class _LitMenuState extends State<LitMenu> {
           delegate: _AroundMessage(
             spot: spot,
             fromMe: widget.fromMe,
-            safe: MediaQuery.paddingOf(context),
+            // The keyboard, if it's up, is the bottom of the screen.
+            safe: MediaQuery.paddingOf(context).copyWith(
+              bottom: math.max(
+                MediaQuery.paddingOf(context).bottom,
+                MediaQuery.viewInsetsOf(context).bottom,
+              ),
+            ),
           ),
           children: [
             if (react != null)

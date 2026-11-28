@@ -719,8 +719,7 @@ class _List extends StatelessWidget {
     return ListView.builder(
       controller: controller,
       reverse: true,
-      // Scrolling the conversation puts the keyboard away.
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      // Scrolling leaves the keyboard up, so you can look back mid-reply.
       padding: padding,
       itemCount: reversed.length,
       itemBuilder: (context, i) => reversed[i],
