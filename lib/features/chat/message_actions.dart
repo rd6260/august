@@ -36,6 +36,15 @@ class DeleteAction extends MessageAction {
   const DeleteAction();
 }
 
+/// When [m] was sent and, for yours, delivered and seen: the quiet line
+/// heading a message's (or sticker's) long-press menu.
+String sentLine(Message m) => [
+  'Sent ${hhmm(m.at)}',
+  if (m.fromMe && m.delivery.index >= Delivery.delivered.index)
+    'Delivered ${hhmm(m.deliveredAt ?? m.at)}',
+  if (m.fromMe && m.delivery == Delivery.seen) 'Seen ${hhmm(m.seenAt ?? m.at)}',
+].join(' · ');
+
 /// Opens the long-press menu for [m] (B13) over the message itself: the
 /// chat dims around it, and the reactions and actions pop in beside it.
 /// [locate] finds the message on screen ([spotOf]).
@@ -73,13 +82,7 @@ class MessageActions extends StatelessWidget {
     }
 
     final m = message;
-    final info = [
-      'Sent ${hhmm(m.at)}',
-      if (m.fromMe && m.delivery.index >= Delivery.delivered.index)
-        'Delivered ${hhmm(m.deliveredAt ?? m.at)}',
-      if (m.fromMe && m.delivery == Delivery.seen)
-        'Seen ${hhmm(m.seenAt ?? m.at)}',
-    ].join(' · ');
+    final info = sentLine(m);
 
     return LitMenu(
       locate: locate,

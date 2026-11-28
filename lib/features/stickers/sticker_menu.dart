@@ -53,6 +53,7 @@ Future<StickerPick?> showStickerMenu(
   ValueChanged<String>? onReact,
   MessageSpot? Function()? locate,
   bool fromMe = false,
+  String? sent,
 }) {
   HapticFeedback.mediumImpact();
   Widget menu(BuildContext _) => _StickerMenu(
@@ -63,6 +64,7 @@ Future<StickerPick?> showStickerMenu(
     onReact: onReact,
     locate: locate,
     fromMe: fromMe,
+    sent: sent,
   );
   return locate == null
       ? showOverlayPage<StickerPick>(context, menu)
@@ -78,6 +80,7 @@ class _StickerMenu extends ConsumerWidget {
     this.onReact,
     this.locate,
     this.fromMe = false,
+    this.sent,
   });
 
   final Sticker sticker;
@@ -89,6 +92,9 @@ class _StickerMenu extends ConsumerWidget {
   final ValueChanged<String>? onReact;
   final MessageSpot? Function()? locate;
   final bool fromMe;
+
+  /// In the chat: when it was sent, delivered and seen ([sentLine]).
+  final String? sent;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -178,19 +184,14 @@ class _StickerMenu extends ConsumerWidget {
                 Navigator.of(context).pop();
                 onReact!(e);
               },
-        header: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(from, style: VText.inter(14, weight: 600)),
-            const SizedBox(height: 2),
-            Text(
-              status,
-              style: VText.secondary.copyWith(
-                fontSize: 12,
-                color: ink.withValues(alpha: 0.55),
-              ),
-            ),
-          ],
+        // When it was sent, as on any message. Who sent it shows by its
+        // side, and whether it's a favourite by Add or Remove below.
+        header: Text(
+          sent ?? '',
+          style: VText.secondary.copyWith(
+            fontSize: 12,
+            color: ink.withValues(alpha: 0.55),
+          ),
         ),
         rows: rows,
       );

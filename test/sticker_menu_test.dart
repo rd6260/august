@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:august/app/app.dart';
 import 'package:august/data/models.dart';
 import 'package:august/data/providers.dart';
+import 'package:august/features/chat/lit_menu.dart';
 import 'package:august/features/common/reaction_bar.dart';
 import 'package:august/features/common/sticker_view.dart';
 import 'package:august/features/stickers/sticker_menu.dart';
@@ -131,6 +132,16 @@ void main() {
     expect(find.text('Reply'), findsOneWidget);
     expect(find.text('Delete for me'), findsOneWidget);
     expect(find.textContaining(RegExp('(to|from) favourites')), findsOneWidget);
+    // When it was sent, as on any message; who sent it, and whether it's
+    // a favourite, go unsaid.
+    expect(find.textContaining(RegExp(r'^Sent \d')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(LitMenu),
+        matching: find.textContaining(RegExp('^(From |You sent|In |Not in )')),
+      ),
+      findsNothing,
+    );
     expect(t.takeException(), isNull);
     await close(t);
   });

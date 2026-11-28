@@ -152,6 +152,7 @@ class ChatPageState extends ConsumerState<ChatPage> {
         onReact: (e) => _messages.react(m.id, e),
         locate: locate,
         fromMe: m.fromMe,
+        sent: sentLine(m),
       );
       if (!mounted) return;
       switch (pick) {
