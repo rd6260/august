@@ -93,6 +93,24 @@ void main() {
     // The quote sits above the field until sent or cancelled: the message
     // shows twice, in the chat and in the quote.
     expect(find.text('that was the best call omg'), findsNWidgets(2));
+    // And the keyboard comes up to type it.
+    expect(tester.testTextInput.isVisible, isTrue);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('swiping a message to reply brings the keyboard up', (
+    tester,
+  ) async {
+    await open(tester);
+    expect(tester.testTextInput.isVisible, isFalse);
+    await tester.drag(
+      find.text('that was the best call omg'),
+      const Offset(140, 0),
+    );
+    await settle(tester);
+    expect(find.text('that was the best call omg'), findsNWidgets(2));
+    expect(tester.testTextInput.isVisible, isTrue);
     expect(tester.takeException(), isNull);
     await close(tester);
   });

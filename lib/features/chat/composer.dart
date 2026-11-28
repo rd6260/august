@@ -169,6 +169,17 @@ class ComposerState extends State<Composer> with WidgetsBindingObserver {
   }
 
   @override
+  void didUpdateWidget(Composer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Replying to something (a swipe, or Reply on a long-press menu or in
+    // the viewer): the keyboard comes up, ready to type it.
+    final reply = widget.replyTo;
+    if (reply != null && reply.id != oldWidget.replyTo?.id && widget.enabled) {
+      _focus.requestFocus();
+    }
+  }
+
+  @override
   void dispose() {
     _roundEntry?.remove();
     WidgetsBinding.instance.removeObserver(this);
