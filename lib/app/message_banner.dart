@@ -11,13 +11,15 @@ import '../core/widgets/v_glass.dart';
 import '../core/widgets/v_ink.dart';
 import '../data/models.dart';
 import '../data/providers.dart';
+import '../features/moments/moment_copy.dart';
 import '../features/common/avatar.dart';
 import 'router.dart';
 
 /// The in-app notification: a message from the partner while you're not
 /// looking at the chat (another tab, or a page over it) slides a banner
 /// down from the top. Tap it for the chat; swipe it up, or it goes after
-/// 4 s. Moments have their burst and calls their screen, so not those.
+/// 4 s. Moments come too (in the chat, their row opens as a card
+/// instead); calls have their own screen, so not those.
 class MessageBannerListener extends ConsumerStatefulWidget {
   const MessageBannerListener({super.key, required this.onChat});
 
@@ -51,7 +53,12 @@ class _MessageBannerListenerState extends ConsumerState<MessageBannerListener> {
       builder: (_) => _Banner(
         key: ValueKey(m.id),
         partner: ref.read(pairingProvider).partner,
-        text: m.quote().text,
+        // A moment says what it is: "🥺 Shruti misses you".
+        text: switch (m.body) {
+          MomentBody(:final moment) =>
+            '${moment.emoji} ${moment.row(fromMe: false, partner: ref.read(pairingProvider).partner.name)}',
+          _ => m.quote().text,
+        },
         onTap: () {
           _close(entry);
           // The chat, with whatever was over it closed.
@@ -80,7 +87,6 @@ class _MessageBannerListenerState extends ConsumerState<MessageBannerListener> {
         (m) =>
             !m.fromMe &&
             !known.contains(m.id) &&
-            m.body is! MomentBody &&
             m.body is! CallBody &&
             m.body is! SystemBody,
       );

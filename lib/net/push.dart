@@ -15,7 +15,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart'
 
 import '../core/theme/v_colors.dart';
 import '../data/models.dart';
-import '../features/moments/moment_burst.dart' show MomentCopy;
+import '../features/moments/moment_copy.dart' show MomentCopy;
 import 'config.dart';
 import 'crypto.dart';
 import 'local_store.dart';

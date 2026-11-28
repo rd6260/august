@@ -17,7 +17,7 @@ abstract final class VColors {
   /// System notifications (outside the app's two-ink rule: Android's
   /// shade): the accent on a message's, and the round behind a partner's
   /// initial when they have no photo.
-  static const Color notifyAccent = Color(0xFF9DB2FF);
+  static const Color notifyAccent = Color(0xFFF790B8);
   static const Color notifyAvatar = Color(0xFF24344F);
 
   /// Floating tab bar: white at 10 %.
@@ -131,31 +131,27 @@ abstract final class VWallpapers {
   };
 }
 
-/// The four moments a partner can send, each with its own colour: the one
+/// The moments a partner can send, each with its own colour: the one
 /// exception to the two inks (see `design/DESIGN.md` › Moment colours).
-/// Used only in poke bursts, the poke picker, poke rows in the chat and
-/// poke notifications.
+/// The colours are one warm rose family, each a little apart, so the chat
+/// never turns into a rainbow.
+/// Used only in moment cards and rows in the chat, their flight, the poke
+/// picker and poke notifications.
 enum VMoment {
-  poke('Poke', '👉', Color(0xFFFFC15E), 0.50),
-  hug('Hug', '🫂', Color(0xFFFF8FA3), 0.55),
-  kiss('Kiss', '💋', Color(0xFFFF5C7A), 0.55),
-  missYou('Miss you', '🥺', Color(0xFF9DB2FF), 0.50),
-  angryPoke('Angry poke', '😤', Color(0xFFFF6B3D), 0.60),
-  brokenHeart('Broken heart', '💔', Color(0xFFB57EDC), 0.55);
+  poke('Poke', '👉', Color(0xFFFF9E8F)),
+  hug('Hug', '🫂', Color(0xFFFF8FA3)),
+  kiss('Kiss', '💋', Color(0xFFFF5C7A)),
+  missYou('Miss you', '🥺', Color(0xFFF790B8)),
+  angryPoke('Angry poke', '😤', Color(0xFFFF6B6B)),
+  brokenHeart('Broken heart', '💔', Color(0xFFE58AA6));
 
-  const VMoment(this.label, this.emoji, this.color, this.washAlpha);
+  const VMoment(this.label, this.emoji, this.color);
 
   final String label;
   final String emoji;
 
-  /// The moment's colour: tiles, the burst's rings and centre, its chip.
+  /// The moment's colour: tiles, the card's circle and line, its chip.
   final Color color;
-
-  /// How strong the radial wash behind a burst is.
-  final double washAlpha;
-
-  /// The wash at the centre of a burst.
-  Color get wash => color.withValues(alpha: washAlpha);
 
   /// A poke row's tinted background in the chat.
   Color get tint => color.withValues(alpha: 0.18);
@@ -172,9 +168,9 @@ abstract final class VMockArt {
     (Color(0xFF3A2416), Color(0xFFCDBFA9)),
     (Color(0xFF15322F), Color(0xFF3D2536)),
     (Color(0xFF24344F), Color(0xFF15322F)),
-    (Color(0xFF1F3A26), Color(0xFFFFC15E)),
+    (Color(0xFF1F3A26), Color(0xFFFF9E8F)),
     (Color(0xFF6B3B1F), Color(0xFFFF8FA3)),
-    (Color(0xFF3D2536), Color(0xFF9DB2FF)),
+    (Color(0xFF3D2536), Color(0xFFF790B8)),
     (Color(0xFF24344F), Color(0xFFF3E6D2)),
   ];
 
@@ -194,12 +190,12 @@ abstract final class VPenColors {
   /// The hues on the colour wheel, in order round it.
   static const List<Color> wheel = [
     Color(0xFFFF5C7A),
-    Color(0xFFFFC15E),
+    Color(0xFFFF9E8F),
     Color(0xFFFFE066),
     Color(0xFF3FA34D),
     Color(0xFF5BC0EB),
-    Color(0xFF9DB2FF),
-    Color(0xFFB57EDC),
+    Color(0xFFF790B8),
+    Color(0xFFE58AA6),
     Color(0xFFFF5C7A),
   ];
 

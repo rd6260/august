@@ -10,7 +10,6 @@ import 'package:august/data/providers.dart';
 import 'package:august/features/chat/chat_page.dart';
 import 'package:august/features/doodles/board_page.dart';
 import 'package:august/features/lock/lock_pages.dart';
-import 'package:august/features/moments/moment_burst.dart';
 import 'package:august/features/onboarding/onboarding_pages.dart';
 import 'package:august/mock/mock_data.dart';
 import 'package:august/mock/mock_repositories.dart';
@@ -127,14 +126,15 @@ void main() {
       isTrue,
     );
 
-    // 3 · A hug from the picker, and one back as a burst (C24, C25).
+    // 3 · A hug from the picker, and one back: its card in the chat, and
+    // its emoji flying past (C24, C25).
     await t.longPress(find.bySemanticsLabel('Poke, hold for more'));
     await frames(t);
     await shot('07-poke-picker');
     await t.tap(find.bySemanticsLabel(RegExp('^Send a Hug')));
     await frames(t, 1800);
-    expect(find.byType(MomentBurst), findsOneWidget);
-    await shot('08-hug-burst');
+    expect(find.text('Hug back'), findsOneWidget);
+    await shot('08-hug-card');
     await t.tap(find.text('Close'));
     await frames(t);
 

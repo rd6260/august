@@ -80,9 +80,11 @@ These are rendered from the real widgets running on the mock data, at 390 × 844
 
 <img src="renders/pokepicker_night.webp" width="240" alt="Poke picker, Hug on cooldown (C24), night"> <img src="renders/pokepicker_paper.webp" width="240" alt="Poke picker, Hug on cooldown (C24), paper">
 
-#### Hug burst (C25)
+#### A moment arriving (C25)
 
-<img src="renders/burst_night.webp" width="240" alt="Hug burst (C25), night"> <img src="renders/burst_paper.webp" width="240" alt="Hug burst (C25), paper">
+Her miss-you, live: a message from her in its colour, with the reply and Close for 10 s.
+
+<img src="renders/moment_card_night.webp" width="240" alt="A miss-you card in the chat (C25), night"> <img src="renders/moment_card_paper.webp" width="240" alt="A miss-you card in the chat (C25), paper">
 
 #### Call rows in the chat (K5)
 

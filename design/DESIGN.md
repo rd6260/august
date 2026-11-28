@@ -45,7 +45,7 @@ This is the spec the Flutter code follows. It is distilled from the **August Scr
 | Top / bottom progressive blur | paper @ 0.6 → 0 | same | ≤ 11 | none |
 | Disabled action | whole element @ 0.35 | same | – | – |
 
-**What the app does now (this replaces the Blur column):** live blur appears in exactly three places: the progressive edge blur at the top and bottom (`shaders/progressive_blur.frag`, drawn once by the shell), the frosted tab pill, and behind a moment burst (C25), where the chat blurs in through its sigma (0 → 18 over 420 ms). Everything else in the table has **no blur**:
+**What the app does now (this replaces the Blur column):** live blur appears in exactly two places: the progressive edge blur at the top and bottom (`shaders/progressive_blur.frag`, drawn once by the shell) and the frosted tab pill. Everything else in the table has **no blur**:
 
 - **Cards and the composer** are see-through paper at 55 %, or solid with Settings › Look › Solid panels.
 - **Sheets** are always solid, so text never ghosts through them.
@@ -60,21 +60,22 @@ A blur is never put inside an opacity or a fade, because it pops. Renders of the
 
 ## Moment colours
 
-| Moment | Emoji | Colour | Wash (centre of the screen) | Haptic |
-| --- | --- | --- | --- | --- |
-| Poke | 👉 | `#FFC15E` | `#FFC15E` @ 0.50 | Two quick taps |
-| Hug | 🫂 | `#FF8FA3` | `#FF8FA3` @ 0.55 | One long swell that fades |
-| Kiss | 💋 | `#FF5C7A` | `#FF5C7A` @ 0.55 | Short, short, flutter |
-| Miss you | 🥺 | `#9DB2FF` | `#9DB2FF` @ 0.50 | Slow heartbeat |
-| Angry poke | 😤 | `#FF6B3D` | `#FF6B3D` @ 0.60 | Three hard jabs |
-| Broken heart | 💔 | `#B57EDC` | `#B57EDC` @ 0.55 | One strong beat, then it falls apart |
+One warm rose family, each a little apart from the others, so a chat full of moments never turns into a rainbow. Ink on them is black.
 
-**Burst (C25):**
-- Layout: a radial wash in the moment colour over the scrim, then three rings in the colour. The outer ring is dashed and ripples outward (2.4 s); the middle ring is at 0.45; the inner ring is solid.
-- Centre: a 112 px filled circle in the moment colour, with the line icon in black.
-- Text: the word in Doto 900 / 58, then 'from Shruti · just now'.
-- Buttons: an ink 'Hug back' and an outline 'Close'.
-- Motion: the centre circle **beats like a heart** (scale 1 → 1.14 → 1 → 1.09 → 1 over 1.4 s, looping); it does not bob up and down. About 14 hearts drift up across the whole screen with sway and rotation (4.5–7 s each). Five of the gesture's own emoji float up more slowly and larger (7–9 s).
+| Moment | Emoji | Colour | Haptic |
+| --- | --- | --- | --- |
+| Poke | 👉 | `#FF9E8F` | Two quick taps |
+| Hug | 🫂 | `#FF8FA3` | One long swell that fades |
+| Kiss | 💋 | `#FF5C7A` | Short, short, flutter |
+| Miss you | 🥺 | `#F790B8` | Slow heartbeat |
+| Angry poke | 😤 | `#FF6B6B` | Three hard jabs |
+| Broken heart | 💔 | `#E58AA6` | One strong beat, then it falls apart |
+
+**A moment in the chat (C25):** it never covers the screen or takes the keyboard.
+- Shape: a message from its sender, on their side (theirs by their avatar), shaped like their bubbles (radius 22, the tail corner 6), filled with the moment colour.
+- Inside: the emoji at 40, the word in Doto 900 / 24, then "Shruti sent a hug · 17:42" in Inter 13 at 0.65.
+- Live (one of theirs that's just arrived, 10 s): it pops in from their side, the emoji **beats like a heart** (scale 1 → 1.14 → 1 → 1.09 → 1 over 1.4 s, looping), and it carries an ink "Hug back" and an outline "Close". When it's done the buttons fold away and it stays as it is.
+- Flight: while it's live, a stream of about 90 of its emoji and hearts rises through the conversation under a 0.10 wash of the colour, taking no touches; the last finish rising after it's done.
 
 ## Type
 

@@ -70,7 +70,7 @@ Riverpod 3 notifiers in `lib/data/providers.dart`:
 | `messagesProvider` | The conversation, applying `ChatEvent`s |
 | `chatThemeProvider` | The shared wallpaper: palette or photo, dim, blur and ink |
 | `doodlesProvider`, `stickersProvider` | Boards and the sticker library |
-| `momentCooldownProvider`, `incomingMomentProvider` | The 10-second cooldowns, and the burst to show |
+| `momentCooldownProvider`, `incomingMomentProvider`, `liveMomentProvider` | The 10-second cooldowns, a moment arriving (its haptic and flight), and which moment's row is open as a card |
 | `incomingCallProvider`, `inCallProvider` | Call state |
 | `playbackProvider` | Which song, voice note or round video is playing, and where |
 | `settingsProvider`, `storageProvider`, `onlineProvider` | Settings, storage use and connection |
@@ -132,7 +132,7 @@ Unpairing wipes the partner and the conversation. Uninstalling wipes the identit
 | Chat | `features/chat/chat_page.dart`, `bubbles.dart`, `composer.dart`, `message_actions.dart`, `theme_sheet.dart`, `chat_hooks.dart` |
 | Media | `features/media/attach_sheet.dart`, `media_pages.dart`, `media_viewer.dart` |
 | Songs | `features/music/music_pages.dart`, `net/phone_songs.dart`, `platform/youtube.dart` |
-| Moments | `features/moments/moment_burst.dart`, `moment_flight.dart`, `poke_picker.dart` |
+| Moments | `features/moments/moment_copy.dart`, `moment_flight.dart`, `poke_picker.dart` |
 | Stickers | `features/stickers/tray.dart`, `sticker_maker.dart`, `cutout.dart` |
 | Doodles | `features/doodles/doodles_page.dart`, `board_page.dart`, `doodle_sheets.dart`, `paper.dart`, `features/common/strokes.dart` |
 | Calls | `features/calls/call_page.dart`, `net/neon_calls.dart` |

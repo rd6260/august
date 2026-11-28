@@ -21,7 +21,7 @@ import 'package:august/features/lock/lock_pages.dart';
 import 'package:august/features/media/attach_sheet.dart';
 import 'package:august/features/media/media_pages.dart';
 import 'package:august/features/media/media_viewer.dart';
-import 'package:august/features/moments/moment_burst.dart';
+import 'package:august/features/moments/moment_flight.dart';
 import 'package:august/features/moments/poke_picker.dart';
 import 'package:august/features/music/music_pages.dart';
 import 'package:august/features/onboarding/onboarding_pages.dart';
@@ -58,13 +58,7 @@ void main() {
     'Wallpaper crop': () => const WallpaperCrop(photo: 'mock:3'),
     'Poke picker': () => const PokePicker(partner: 'Shruti'),
     for (final m in VMoment.values)
-      'Burst · ${m.label}': () => MomentBurst(
-        moment: m,
-        from: 'Shruti',
-        onBack: () {},
-        onClose: () {},
-        buzz: false,
-      ),
+      'Flight · ${m.label}': () => MomentFlight(moment: m, onDone: () {}),
     'Round recorder': () => RoundRecorder(
       length: ValueNotifier(const Duration(seconds: 9)),
       onCancel: () {},

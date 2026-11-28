@@ -14,7 +14,6 @@ import 'package:august/data/providers.dart';
 import 'package:august/features/chat/chat_page.dart';
 import 'package:august/features/common/video_frame.dart';
 import 'package:august/features/media/media_viewer.dart';
-import 'package:august/features/moments/moment_burst.dart';
 import 'package:august/features/onboarding/onboarding_pages.dart';
 import 'package:august/net/config.dart';
 import 'package:august/net/local_store.dart';
@@ -221,14 +220,14 @@ void main() {
     await t.tap(find.bySemanticsLabel(RegExp('^React ❤️')));
     await frames(t);
 
-    // 3 · A hug, and one back as a burst (C24, C25).
+    // 3 · A hug, and one back: its card in the chat (C24, C25).
     await t.longPress(find.bySemanticsLabel('Poke, hold for more'));
     await frames(t);
     await t.tap(find.bySemanticsLabel(RegExp('^Send a Hug')));
     await until(
       t,
       'her hug back',
-      () => find.byType(MomentBurst).evaluate().isNotEmpty,
+      () => find.text('Hug back').evaluate().isNotEmpty,
     );
     await frames(t, 1500);
     await shot('04-hug-back');

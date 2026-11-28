@@ -20,6 +20,7 @@ import '../../mock/mock_data.dart';
 import '../common/avatar.dart';
 import '../common/parts.dart';
 import '../common/toast.dart';
+import '../moments/moment_flight.dart';
 import '../moments/poke_picker.dart';
 import '../stickers/sticker_menu.dart';
 import 'bubbles.dart';
@@ -56,6 +57,10 @@ class ChatPageState extends ConsumerState<ChatPage> {
 
   Message? _replyTo;
   List<Media> _picked = const [];
+
+  /// A moment's emoji flying over the conversation, while its card is
+  /// open (and a moment after, as the last ones finish).
+  ({String id, VMoment moment, Duration length, bool ending})? _flight;
   String? _playing;
   Timer? _playTimer;
 
@@ -280,6 +285,39 @@ class ChatPageState extends ConsumerState<ChatPage> {
     final settings = ref.watch(settingsProvider);
     final hooks = ChatHooks.of(context);
 
+    // A moment from them: while its card is open, its emoji keep flying
+    // up through the conversation, taking no touches, so typing or
+    // scrolling carries on. Closed (or timed out), the last ones finish.
+    // On a call they fly over the call instead.
+    ref.listen(liveMomentProvider, (_, live) {
+      if (live == null) {
+        if (_flight case final f? when !f.ending) {
+          setState(
+            () => _flight = (
+              id: f.id,
+              moment: f.moment,
+              length: f.length,
+              ending: true,
+            ),
+          );
+        }
+        return;
+      }
+      if (session.decoy || ref.read(inCallProvider) || _flight?.id == live.id) {
+        return;
+      }
+      final m = ref.read(messagesProvider).where((m) => m.id == live.id);
+      if (m.isEmpty || m.first.body is! MomentBody) return;
+      setState(
+        () => _flight = (
+          id: live.id,
+          moment: (m.first.body as MomentBody).moment,
+          length: live.until.difference(DateTime.now()),
+          ending: false,
+        ),
+      );
+    });
+
     // A new message while scrolled up: a little way up, glide down to it;
     // further, count it on the jump arrow (as Instagram does).
     ref.listen(messagesProvider, (before, after) {
@@ -386,6 +424,25 @@ class ChatPageState extends ConsumerState<ChatPage> {
                     ),
                   ),
           ),
+        ),
+        // Always here, empty between moments: adding a child mid-stack
+        // would rebuild the ones after it, the composer (and its keyboard)
+        // among them.
+        Positioned.fill(
+          child: switch (_flight) {
+            final flight? => MomentFlight(
+              key: ValueKey(flight.id),
+              moment: flight.moment,
+              length: flight.length,
+              count: 90,
+              wash: 0.1,
+              ending: flight.ending,
+              onDone: () {
+                if (mounted) setState(() => _flight = null);
+              },
+            ),
+            null => const IgnorePointer(child: SizedBox.shrink()),
+          },
         ),
         // Under the header and the composer, a solid soft band, not a
         // blur: the app's one top and bottom blur belong to the shell.

@@ -8,7 +8,7 @@ import 'package:august/data/chat_theme.dart';
 import 'package:august/data/models.dart';
 import 'package:august/data/providers.dart';
 import 'package:august/features/chat/chat_page.dart';
-import 'package:august/features/moments/moment_burst.dart';
+import 'package:august/features/moments/moment_flight.dart';
 import 'package:august/mock/mock_repositories.dart';
 
 /// The chat end to end on the mock: send, Shruti replies, react, reply,
@@ -144,19 +144,19 @@ void main() {
     await tester.tap(poke.first);
     await settle(tester);
     expect(c.read(messagesProvider).last.body, isA<MomentBody>());
-    // Shruti pokes back: close her burst first.
+    // Shruti pokes back: nothing covers the chat. Hers comes in as a
+    // message, live with the reply and Close, and her emoji fly up through
+    // the chat. (Yours is in the chat the same way, without the buttons.)
     await settle(tester, 900);
-    expect(find.text('POKE'), findsOneWidget);
-    // It holds the screen for 5 s: Close does nothing yet, and a quiet
-    // countdown says when it will.
-    expect(find.textContaining('You can close this in'), findsOneWidget);
+    expect(find.text('POKE'), findsNWidgets(2));
+    expect(find.text('Poke back'), findsOneWidget);
+    expect(find.byType(MomentFlight), findsOneWidget);
+    // Close folds the buttons away; the moment stays.
     await tester.tap(find.text('Close'));
     await settle(tester);
-    expect(find.byType(MomentBurst), findsOneWidget);
-    await settle(tester, 5000);
-    await tester.tap(find.text('Close'));
-    await settle(tester);
-    expect(find.byType(MomentBurst), findsNothing);
+    expect(find.text('Poke back'), findsNothing);
+    expect(find.textContaining('Shruti poked you'), findsWidgets);
+    expect(find.text('POKE'), findsNWidgets(2));
 
     await tester.longPress(poke.first);
     await settle(tester);
@@ -167,19 +167,47 @@ void main() {
       (c.read(messagesProvider).last.body as MomentBody).moment,
       VMoment.hug,
     );
-    // Shruti sends it back while the app is open: the burst.
+    // Shruti sends it back: live for 10 s, then its buttons fold away.
     await settle(tester, 900);
-    expect(find.byType(MomentBurst), findsOneWidget);
-    expect(find.text('HUG'), findsOneWidget);
-    await settle(tester, 5000);
-    await tester.tap(find.text('Close'));
-    await settle(tester);
-    expect(find.byType(MomentBurst), findsNothing);
+    expect(find.text('Hug back'), findsOneWidget);
+    await settle(tester, 10000);
+    expect(find.text('Hug back'), findsNothing);
+    expect(find.textContaining('Shruti sent a hug'), findsWidgets);
     expect(tester.takeException(), isNull);
     await close(tester);
   });
 
-  testWidgets('a burst takes the keyboard down, then gives it back', (
+  testWidgets("a moment's card answers it", (tester) async {
+    final c = await open(tester);
+    final poke = find.byWidgetPredicate(
+      (w) => w is VIconView && w.icon == VIcon.poke,
+    );
+    await tester.longPress(poke.first);
+    await settle(tester);
+    await tester.tap(find.text(VMoment.brokenHeart.label));
+    await settle(tester, 1500);
+    // A broken heart is answered with a hug.
+    expect(find.text('Send a hug'), findsOneWidget);
+    await tester.tap(find.text('Send a hug'));
+    await settle(tester);
+    // (Shruti's mock sends each moment back, so look for yours.)
+    expect(
+      c
+          .read(messagesProvider)
+          .where(
+            (m) =>
+                m.fromMe &&
+                m.body is MomentBody &&
+                (m.body as MomentBody).moment == VMoment.hug,
+          ),
+      isNotEmpty,
+    );
+    expect(find.text('Send a hug'), findsNothing);
+    await settle(tester, 1500);
+    await close(tester);
+  });
+
+  testWidgets('a moment leaves the keyboard and the chat alone', (
     tester,
   ) async {
     final c = await open(tester);
@@ -187,17 +215,25 @@ void main() {
     await settle(tester);
     expect(tester.testTextInput.isVisible, isTrue);
 
-    // A hug lands while typing: the system keyboard would cover it.
-    c.read(incomingMomentProvider.notifier).show(VMoment.hug);
+    // Her poke lands while typing (as her moments do: its card opens): the
+    // keyboard stays, and typing carries on under the emoji flying past.
+    final hers = c
+        .read(messagesProvider)
+        .lastWhere((m) => !m.fromMe && m.body is MomentBody);
+    c.read(liveMomentProvider.notifier).open(hers.id);
     await settle(tester);
-    expect(find.byType(MomentBurst), findsOneWidget);
-    expect(tester.testTextInput.isVisible, isFalse);
-    expect(find.byType(BackdropFilter), findsWidgets);
+    expect(find.byType(MomentFlight), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isTrue);
+    await tester.enterText(find.byType(EditableText).first, 'one sec');
+    expect(find.text('one sec'), findsOneWidget);
 
-    await settle(tester, 5000);
-    await tester.tap(find.text('Close'));
-    await settle(tester);
-    expect(find.byType(MomentBurst), findsNothing);
+    // They keep flying as long as the card is open…
+    await settle(tester, 8000);
+    expect(find.byType(MomentFlight), findsOneWidget);
+    // …and once it folds, the last ones finish and they're gone.
+    await settle(tester, 6000);
+    expect(find.text('Poke back'), findsNothing);
+    expect(find.byType(MomentFlight), findsNothing);
     expect(tester.testTextInput.isVisible, isTrue);
     expect(tester.takeException(), isNull);
     await close(tester);

@@ -22,7 +22,7 @@ flutter run
 Without `env.json`, every repository is a mock (`lib/mock/`). The pretend partner, Shruti:
 
 - answers your texts with a typing indicator and a reply;
-- sends your moments back as bursts;
+- sends your moments back (their card in the chat, and the emoji flying past);
 - answers calls after 3 seconds, and calls back if you write "call me";
 - sends a re-pair request if you write "new phone".
 
@@ -122,7 +122,7 @@ build/linux/x64/debug/bundle/august
 - **Cupertino only:** `CupertinoApp` and go_router, with `uses-material-design: false`. Don't import `package:flutter/material.dart`.
 - **Colours only through `VColors`:** `test/design/no_banned_colors_test.dart` fails on any `Color(…)` outside `lib/core/theme/v_colors.dart`.
 - **Text through `VText`:** Doto for titles and numbers, Inter for everything else. Colour comes from the surrounding `DefaultTextStyle`, which is how inversion works.
-- **Blur in three places only:** the shell's edge blur, the tab pill, and behind a moment burst. Never put a blur inside an `Opacity` or a fade; animate the sigma instead.
+- **Blur in two places only:** the shell's edge blur and the tab pill. Never put a blur inside an `Opacity` or a fade; animate the sigma instead.
 - **Lists:** `GridView` and `ListView` need `padding: EdgeInsets.zero`, or they take the status-bar inset as a gap.
 - **Covered pages stay mounted:** during a transition the old page goes to opacity 0; it's never swapped for a placeholder.
 - **No stand-ins:** a value drawn straight into a widget (a progress bar, a time) goes in [`mockdata.md`](../mockdata.md) until it follows real data.

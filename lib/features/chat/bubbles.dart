@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,12 +15,20 @@ import '../../core/widgets/v_marquee.dart';
 import '../../core/widgets/v_progress.dart';
 import '../../core/widgets/v_surface.dart';
 import '../../data/models.dart';
-import '../../data/providers.dart' show Playback, playbackProvider;
+import '../../data/providers.dart'
+    show
+        Playback,
+        pairingProvider,
+        playbackProvider,
+        liveMomentProvider,
+        momentCooldownProvider;
 import '../common/art.dart';
+import '../common/avatar.dart';
 import '../common/video_frame.dart';
 import '../common/parts.dart';
 import '../common/sticker_view.dart';
-import '../moments/moment_burst.dart';
+import '../common/toast.dart';
+import '../moments/moment_copy.dart';
 
 /// What a bubble can ask the chat to do.
 class BubbleActions {
@@ -1319,6 +1329,266 @@ class _StickerMessage extends StatelessWidget {
 }
 
 /// Moments, calls and system notes: centred pills (B10, B11, K5).
+/// A moment in the chat, as a message from whoever sent it: on their side
+/// (theirs by their avatar), shaped like their bubbles and filled with the
+/// moment's colour, its emoji, the word, and "Shruti sent a hug · 17:42".
+/// One of theirs that's just arrived is live for a few seconds (see
+/// [liveMomentProvider]): its emoji beats, and it carries the reply and
+/// Close, which fold away when it's done. It sits in the conversation like
+/// any message, so nothing is interrupted.
+class _MomentRow extends ConsumerWidget {
+  const _MomentRow(this.m, this.partner);
+
+  final Message m;
+  final String partner;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => _MomentCard(
+    m: m,
+    partner: partner,
+    from: m.fromMe ? null : ref.watch(pairingProvider).partner,
+    live: !m.fromMe && ref.watch(liveMomentProvider)?.id == m.id,
+  );
+}
+
+class _MomentCard extends ConsumerStatefulWidget {
+  const _MomentCard({
+    required this.m,
+    required this.partner,
+    required this.from,
+    required this.live,
+  });
+
+  final Message m;
+  final String partner;
+
+  /// Theirs: whose avatar it sits by. Null for yours.
+  final Person? from;
+
+  /// Just arrived: beating, with the reply and Close.
+  final bool live;
+
+  @override
+  ConsumerState<_MomentCard> createState() => _MomentCardState();
+}
+
+class _MomentCardState extends ConsumerState<_MomentCard>
+    with TickerProviderStateMixin {
+  /// Just sent or just arrived: it pops in from its side, a little past
+  /// full size and back. Older ones (scrolled back to) are simply there.
+  late final _in = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 520),
+    value: _fresh ? 0 : 1,
+  )..forward();
+
+  bool get _fresh =>
+      widget.live ||
+      DateTime.now().difference(widget.m.at) < const Duration(seconds: 3);
+
+  /// The emoji's heartbeat, 1.4 s, while it's live (or just sent).
+  late final _beat = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  );
+
+  VMoment get _moment => (widget.m.body as MomentBody).moment;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.live) {
+      _beat.repeat();
+    } else if (_fresh) {
+      // Yours, just sent: two beats, then still.
+      _beat.repeat(count: 2);
+    }
+  }
+
+  @override
+  void didUpdateWidget(_MomentCard old) {
+    super.didUpdateWidget(old);
+    // Done: it finishes the beat it's on and rests.
+    if (old.live && !widget.live && _beat.isAnimating) {
+      _beat.forward().whenComplete(_beat.reset);
+    }
+  }
+
+  @override
+  void dispose() {
+    _in.dispose();
+    _beat.dispose();
+    super.dispose();
+  }
+
+  void _close() => ref.read(liveMomentProvider.notifier).close();
+
+  void _back() {
+    final cd = ref.read(momentCooldownProvider.notifier);
+    final reply = _moment.reply;
+    if (cd.send(reply)) {
+      unawaited(HapticFeedback.mediumImpact());
+      _close();
+    } else {
+      unawaited(HapticFeedback.heavyImpact());
+      showToast(
+        context,
+        '${reply.label} again in ${cd.left(reply).inSeconds + 1}s',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final moment = _moment;
+    final mine = widget.m.fromMe;
+    final from = widget.from;
+    final says = moment.row(fromMe: mine, partner: widget.partner);
+    // The sender's bubble shape: the tail corner on their side.
+    final shape = BorderRadius.only(
+      topLeft: const Radius.circular(22),
+      topRight: const Radius.circular(22),
+      bottomRight: Radius.circular(mine ? 6 : 22),
+      bottomLeft: Radius.circular(mine ? 22 : 6),
+    );
+    final pop = CurvedAnimation(parent: _in, curve: Curves.easeOutBack);
+    final card = FadeTransition(
+      opacity: CurvedAnimation(parent: _in, curve: const Interval(0, 0.5)),
+      child: ScaleTransition(
+        scale: Tween(begin: 0.6, end: 1.0).animate(pop),
+        alignment: mine ? Alignment.bottomRight : Alignment.bottomLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 272),
+          child: DecoratedBox(
+            decoration: BoxDecoration(color: moment.color, borderRadius: shape),
+            // Black ink reads on every moment's colour.
+            child: VInkScope(
+              ink: VColors.black,
+              child: AnimatedSize(
+                duration: const Duration(milliseconds: 320),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topLeft,
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AnimatedBuilder(
+                            animation: _beat,
+                            builder: (context, child) => Transform.scale(
+                              scale: _beatScale(_beat.value),
+                              child: child,
+                            ),
+                            child: Text(
+                              moment.emoji,
+                              style: const TextStyle(fontSize: 40, height: 1),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Flexible(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    moment.word,
+                                    style: VText.doto(
+                                      24,
+                                      weight: 900,
+                                      height: 1,
+                                    ).copyWith(color: VColors.black),
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  '$says · ${hhmm(widget.m.at)}',
+                                  style: VText.inter(13).copyWith(
+                                    color: VColors.black.withValues(
+                                      alpha: 0.65,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      // While it's live: the reply and Close.
+                      if (widget.live) ...[
+                        const SizedBox(height: 14),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            VPill(
+                              moment.back,
+                              fill: VFill.filled,
+                              onTap: _back,
+                              style: VText.inter(13, weight: 600),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 9,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            VPill(
+                              'Close',
+                              onTap: _close,
+                              style: VText.inter(13, weight: 500),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 8,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return Semantics(
+      liveRegion: widget.live,
+      label: '$says · ${hhmm(widget.m.at)}',
+      child: Align(
+        alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (from != null) ...[
+              Avatar(from, size: 30),
+              const SizedBox(width: 8),
+            ],
+            Flexible(child: card),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A heartbeat: 1 → 1.14 → 1 → 1.09 → 1, then rest (DESIGN.md).
+double _beatScale(double t) {
+  double ease(double a, double b, double x) =>
+      a + (b - a) * Curves.easeInOut.transform(x.clamp(0.0, 1.0));
+  if (t < 0.14) return ease(1, 1.14, t / 0.14);
+  if (t < 0.28) return ease(1.14, 1, (t - 0.14) / 0.14);
+  if (t < 0.42) return ease(1, 1.09, (t - 0.28) / 0.14);
+  if (t < 0.70) return ease(1.09, 1, (t - 0.42) / 0.28);
+  return 1;
+}
+
 class _Centred extends StatelessWidget {
   const _Centred(this.m, this.partner, this.actions);
 
@@ -1330,24 +1600,8 @@ class _Centred extends StatelessWidget {
   Widget build(BuildContext context) {
     final time = hhmm(m.at);
     switch (m.body) {
-      case MomentBody(:final moment):
-        return SystemPill(
-          tint: moment.tint,
-          borderColor: moment.color,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(moment.emoji, style: const TextStyle(fontSize: 15)),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  '${moment.row(fromMe: m.fromMe, partner: partner)} · $time',
-                  style: VText.inter(13, weight: 500),
-                ),
-              ),
-            ],
-          ),
-        );
+      case MomentBody():
+        return _MomentRow(m, partner);
       case CallBody(:final video, :final outcome, :final length):
         final icon = video ? VIcon.video : VIcon.phone;
         final kind = video ? 'video call' : 'voice call';

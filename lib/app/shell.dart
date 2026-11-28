@@ -17,7 +17,7 @@ import '../data/models.dart';
 import '../features/calls/call_page.dart';
 import '../features/common/overlay.dart';
 import '../features/onboarding/onboarding_pages.dart';
-import '../features/moments/moment_burst.dart';
+import '../features/moments/moment_copy.dart';
 import '../features/settings/update.dart';
 import '../net/updater.dart';
 import 'message_banner.dart';
@@ -169,36 +169,27 @@ class _AppShellState extends State<AppShell> {
           ),
           // Checks for a newer August, and says what's new after an update.
           const _UpdateListener(),
-          // A hug, poke, kiss or miss-you arriving covers everything (C25).
-          Consumer(
-            builder: (context, ref, _) {
-              final moment = ref.watch(incomingMomentProvider);
-              // On a call the moment flies over the call instead (K3).
-              if (moment == null || ref.watch(inCallProvider)) {
-                return const SizedBox.shrink();
-              }
-              final partner = ref.read(pairingProvider).partner.name;
-              void close() =>
-                  ref.read(incomingMomentProvider.notifier).dismiss();
-              return Positioned.fill(
-                child: MomentBurst(
-                  key: ValueKey(moment),
-                  moment: moment,
-                  from: partner,
-                  onClose: close,
-                  onBack: () {
-                    close();
-                    ref
-                        .read(momentCooldownProvider.notifier)
-                        .send(moment.reply);
-                  },
-                ),
-              );
-            },
-          ),
+          // A hug, poke, kiss or miss-you arriving: its vibration. The
+          // rest shows without getting in the way: emoji flying over the
+          // chat, its row there opening as a card, or a banner elsewhere.
+          const _MomentListener(),
         ],
       ),
     );
+  }
+}
+
+class _MomentListener extends ConsumerWidget {
+  const _MomentListener();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen(incomingMomentProvider, (_, arrival) {
+      // On a call it flies over the call instead, quietly (K3).
+      if (arrival == null || ref.read(inCallProvider)) return;
+      unawaited(arrival.moment.buzz());
+    });
+    return const SizedBox.shrink();
   }
 }
 

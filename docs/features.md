@@ -102,22 +102,24 @@ Code: `net/web_memes.dart`, `features/stickers/tray.dart` (the GIFs and Memes ta
 
 ## Moments
 
-<img src="renders/pokepicker_night.webp" width="24%" alt="Poke picker"> <img src="renders/burst_night.webp" width="24%" alt="Hug burst, night"> <img src="renders/burst_paper.webp" width="24%" alt="Hug burst, paper">
+<img src="renders/pokepicker_night.webp" width="24%" alt="Poke picker"> <img src="renders/moment_card_night.webp" width="24%" alt="A moment card, night"> <img src="renders/moment_card_paper.webp" width="24%" alt="A moment card, paper">
 
 | Moment | Emoji | Colour | Haptic |
 | --- | --- | --- | --- |
-| Poke | 👉 | `#FFC15E` | Two quick taps |
+| Poke | 👉 | `#FF9E8F` | Two quick taps |
 | Hug | 🫂 | `#FF8FA3` | One long swell that fades |
 | Kiss | 💋 | `#FF5C7A` | Short, short, flutter |
-| Miss you | 🥺 | `#9DB2FF` | Slow heartbeat |
-| Angry poke | 😤 | `#FF6B3D` | Three hard jabs |
-| Broken heart | 💔 | `#B57EDC` | One strong beat, then it falls apart |
+| Miss you | 🥺 | `#F790B8` | Slow heartbeat |
+| Angry poke | 😤 | `#FF6B6B` | Three hard jabs |
+| Broken heart | 💔 | `#E58AA6` | One strong beat, then it falls apart |
 
-- **Send:** tap the poke button for a Poke, or long-press it for the picker. A burst's reply button sends the same moment back, except a broken heart is answered with a hug. Each moment has a **10-second cooldown**, shown faded with its seconds left.
-- **Burst:** it takes the keyboard down (and gives it back when closed), blurs the chat behind it, and shows a radial wash in the moment's colour, three rings (the outer one dashed and rippling), a centre circle that **beats like a heart**, the word in Doto, and "Hug back" / "Close". Hearts drift up across the screen and the moment's emoji floats through the middle.
+- **Send:** tap the poke button for a Poke, or long-press it for the picker. Each moment has a **10-second cooldown**, shown faded with its seconds left.
+- **In the chat:** a moment is a message from whoever sent it, for both of you: on the sender's side (theirs by their avatar), shaped like their bubbles and filled with the moment's colour, with its emoji, the word in Doto, and "Shruti sent a hug · 17:42". The colours are one warm rose family, each a little apart.
+- **Arriving:** nothing covers the screen or takes the keyboard. The phone plays the moment's haptic, and for **10 s** her moment is live: it pops in from her side, the emoji beats like a heart, and it carries the reply ("Hug back") and "Close". All the while a stream of its emoji and hearts (about 90 in all) flies up through the conversation, taking no touches. When the 10 s are up, or it's answered or closed, the buttons fold away and the last emoji finish rising; the moment stays in the chat as it is. The reply sends the same moment back, except a broken heart is answered with a hug.
+- **Elsewhere in the app:** on another tab, or with a page over the chat, a banner says it ("🫂 Shruti sent a hug"). On a call, the emoji fly over the call instead.
 - **Closed app:** a heads-up notification on the "Pokes and hugs" channel.
 
-Code: `features/moments/` (`moment_burst.dart`, `moment_flight.dart`, `poke_picker.dart`).
+Code: `features/moments/` (`moment_copy.dart`, `moment_flight.dart`, `poke_picker.dart`), the card in `features/chat/bubbles.dart` (`_MomentRow`), and `liveMomentProvider`.
 
 ## Stickers
 

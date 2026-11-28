@@ -67,7 +67,7 @@ flutter test test_peek/<file>_test.dart --update-goldens   # writes test_peek/ou
 - **Nested fades:** `AnimatedOpacity` lookups can hit `VTappable`'s own press fade. Multiply every `AnimatedOpacity` ancestor's opacity rather than taking `.first`.
 - **The same screen in a loop:** pumping the same `StatefulWidget` type again reuses its state. Give each round a `ValueKey`.
 - **Recording what's sent:** override `chatRepositoryProvider` with a `MockChatRepository` subclass. See `_Recording` in `test/doodle_menu_test.dart`.
-- **Moments:** they hold the screen **5 s** before Close works. Tests wait `settle(tester, 5000)`.
+- **Moments:** an arriving one is live for **10 s** (`LiveMoment.length`): its card in the chat carries the reply and Close, and its emoji keep flying until it folds, then a few seconds more as the last land. Tests wait with `settle(tester, …)` rather than a fixed pump.
 
 ## Reproducing a CI-only test failure
 
@@ -193,7 +193,7 @@ Tell the user the APK was built with local Flutter (3.50), not CI's 3.47.9.
 | Stickers | `lib/features/stickers/` (`tray.dart`, `sticker_menu.dart`, `sticker_maker.dart` has `normalise`) |
 | Media (attach, gallery, preview, camera, viewer) | `lib/features/media/` |
 | Doodles and the home widget | `lib/features/doodles/`, `lib/platform/doodle_widget.dart`, `lib/net/widget_refresh.dart` |
-| Moments (poke, hug, …) | `lib/features/moments/` (`moment_burst.dart`, `poke_picker.dart`); `VMoment` in `lib/core/theme/v_colors.dart` |
+| Moments (poke, hug, …) | `lib/features/moments/` (`moment_copy.dart`, `moment_flight.dart`, `poke_picker.dart`); the card is `_MomentRow` in `lib/features/chat/bubbles.dart`; `VMoment` in `lib/core/theme/v_colors.dart` |
 | Settings, About, dev pages | `lib/features/settings/`, `lib/features/dev/dev_pages.dart` |
 | State | `lib/data/providers.dart`, `lib/data/models.dart` |
 | Network, wire format, push, updater | `lib/net/` |

@@ -67,7 +67,7 @@ Each bubble comes in outgoing and incoming. States: pending (clock), sent ✓, d
 22. **Theme sheet** (long-press the background): palette swatches grid (Cariño palettes), custom photo slot(s) (add, long-press to delete), dim slider, blur slider, glass strength slider, a live preview, 'Applies for both of you', and Apply.
 23. **Wallpaper photo crop:** a crop frame with the chat preview overlay, plus Use.
 24. **Poke picker** (long-press the poke button): four colour tiles (Poke, Hug, Kiss, Miss you) with emoji and label; a variant on cooldown is faded with its seconds left.
-25. **Poke burst** (one per variant, received while open): the colour wash over a scrim, three rings in the moment colour (outer one ripples), a filled centre circle with the line icon that **pulses like a heartbeat**, the word in Doto (HUG), 'from Shruti · just now', ink 'Hug back' + outline 'Close', and the haptic note. Hearts drift up across the whole screen, and the gesture's emoji (🫂 👉 💋 🥺) floats gently up through the middle.
+25. **A moment arriving** (one per variant, received while open): nothing covers the screen. In the chat it's a message from Shruti, on her side by her avatar, in her bubble shape filled with the moment colour: the emoji **beating like a heartbeat**, the word in Doto (HUG), 'Shruti sent a hug · 17:42', and for 10 s an ink 'Hug back' + outline 'Close'. Meanwhile a stream of hearts and the gesture's emoji (🫂 👉 💋 🥺) rises through the conversation. Then the buttons fold away and it stays in the chat like that.
 26. **Meme picker sheet:** search field, source toggle (KLIPY / Reddit), category chips (Trending, GIFs, Stickers, Memes, and subreddits), masonry grid, loading/empty/error states, and a preview before send.
 27. **Music search sheet:** search field, results list (thumb, title, channel, duration), and loading/empty/error.
 28. **Music range picker:** big thumb and title, scrolling waveform with a 15 s window, start/end time labels, play preview, and Send.
@@ -97,14 +97,14 @@ Each bubble comes in outgoing and incoming. States: pending (clock), sent ✓, d
 
 ## D. Moment colours (the one exception to two inks)
 
-Used only in poke bursts, the poke picker, poke rows in the chat, poke notifications and the 'Send a hug' call button.
+Used only in moments in the chat and their flight, the poke picker, poke notifications and the 'Send a hug' call button. One warm rose family, each a little apart.
 
 | Moment | Emoji | Colour | Haptic |
 | --- | --- | --- | --- |
-| Poke | 👉 | `#FFC15E` | Two quick taps |
+| Poke | 👉 | `#FF9E8F` | Two quick taps |
 | Hug | 🫂 | `#FF8FA3` | One long swell that fades |
 | Kiss | 💋 | `#FF5C7A` | Short, short, flutter |
-| Miss you | 🥺 | `#9DB2FF` | Slow heartbeat |
+| Miss you | 🥺 | `#F790B8` | Slow heartbeat |
 
 ## E. Stickers
 

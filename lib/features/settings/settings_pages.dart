@@ -28,7 +28,7 @@ import '../common/overlay.dart';
 import '../common/parts.dart';
 import '../common/toast.dart';
 import '../common/wallpaper.dart';
-import '../moments/moment_burst.dart';
+import '../moments/moment_copy.dart';
 import '../onboarding/onboarding_pages.dart';
 import 'settings_page.dart';
 

@@ -122,7 +122,7 @@ August follows the **August Screens** design canvas in [`design/canvas/`](design
 
 - **Two inks only:** `#000` and `#FFF`, with no greys. Hierarchy comes from size, weight, outline vs fill and inversion.
 - **The wallpaper decides the ink:** dark wallpapers get white, light ones black.
-- **Moment colours** are the one exception: Poke `#FFC15E`, Hug `#FF8FA3`, Kiss `#FF5C7A`, Miss you `#9DB2FF`.
+- **Moment colours** are the one exception: Poke `#FF9E8F`, Hug `#FF8FA3`, Kiss `#FF5C7A`, Miss you `#F790B8`.
 - **Blur in exactly three places:** the progressive edge blur at the top and bottom (a fragment shader), the frosted tab pill, and behind a moment burst. Everything else is see-through paper or solid.
 
 All 18 boards are in the [gallery](docs/gallery.md#design-boards).

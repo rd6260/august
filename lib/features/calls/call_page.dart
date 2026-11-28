@@ -122,10 +122,13 @@ class _CallPageState extends ConsumerState<CallPage>
   }
 
   /// A moment flying over the call now.
-  VMoment? _flight;
+  MomentArrival? _flight;
   late final InCall _inCall = ref.read(inCallProvider.notifier);
 
-  void _fly(VMoment m) => setState(() => _flight = m);
+  /// Flies [m] over the call; each flight is its own, even the same moment
+  /// twice running.
+  void _fly(VMoment m) => setState(() => _flight = (moment: m, n: _flights++));
+  var _flights = 0;
 
   @override
   void initState() {
@@ -195,10 +198,8 @@ class _CallPageState extends ConsumerState<CallPage>
   @override
   Widget build(BuildContext context) {
     // A hug (or any moment) from them during the call flies over it.
-    ref.listen(incomingMomentProvider, (_, m) {
-      if (m == null) return;
-      ref.read(incomingMomentProvider.notifier).dismiss();
-      _fly(m);
+    ref.listen(incomingMomentProvider, (_, arrival) {
+      if (arrival != null) _fly(arrival.moment);
     });
     final flight = _flight;
     return Stack(
@@ -209,7 +210,7 @@ class _CallPageState extends ConsumerState<CallPage>
           Positioned.fill(
             child: MomentFlight(
               key: ValueKey(flight),
-              moment: flight,
+              moment: flight.moment,
               onDone: () {
                 if (mounted) setState(() => _flight = null);
               },

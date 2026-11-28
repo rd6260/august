@@ -365,6 +365,14 @@ class MessagesNotifier extends Notifier<List<Message>> {
     switch (e) {
       case Incoming(:final message):
         state = [...state, message];
+        // A moment from them, just sent: its row opens as a card. One
+        // caught up on later (from history, or after a long sleep) doesn't.
+        if (message.body is MomentBody &&
+            !message.fromMe &&
+            DateTime.now().difference(message.at) <
+                const Duration(minutes: 2)) {
+          ref.read(liveMomentProvider.notifier).open(message.id);
+        }
       case DeliveryUpdate(:final id, :final delivery):
         state = [
           for (final m in state)
@@ -564,19 +572,57 @@ class MessagesNotifier extends Notifier<List<Message>> {
   ];
 }
 
-// Moments: the burst on screen, and each kind's cooldown.
+// Moments: one arriving, its card in the chat, and each kind's cooldown.
 
-final incomingMomentProvider = NotifierProvider<IncomingMoment, VMoment?>(
+/// A moment that just arrived, for its buzz and the emoji flying over the
+/// chat (or over a call). [n] counts arrivals, so a second poke right
+/// after the first is news too.
+typedef MomentArrival = ({VMoment moment, int n});
+
+final incomingMomentProvider = NotifierProvider<IncomingMoment, MomentArrival?>(
   IncomingMoment.new,
 );
 
-class IncomingMoment extends Notifier<VMoment?> {
-  @override
-  VMoment? build() => null;
+class IncomingMoment extends Notifier<MomentArrival?> {
+  var _n = 0;
 
-  void show(VMoment m) => state = m;
+  @override
+  MomentArrival? build() => null;
+
+  void show(VMoment m) => state = (moment: m, n: _n++);
 
   void dismiss() => state = null;
+}
+
+/// The partner's moment whose row in the chat is open as a card (with
+/// its reply and Close), and until when: [LiveMoment.length] from when it
+/// arrived, then it folds back into its row. Nothing covers the screen.
+final liveMomentProvider =
+    NotifierProvider<LiveMoment, ({String id, DateTime until})?>(
+      LiveMoment.new,
+    );
+
+class LiveMoment extends Notifier<({String id, DateTime until})?> {
+  static const length = Duration(seconds: 10);
+  Timer? _timer;
+
+  @override
+  ({String id, DateTime until})? build() {
+    ref.onDispose(() => _timer?.cancel());
+    return null;
+  }
+
+  void open(String id) {
+    _timer?.cancel();
+    state = (id: id, until: DateTime.now().add(length));
+    _timer = Timer(length, close);
+  }
+
+  void close() {
+    _timer?.cancel();
+    _timer = null;
+    state = null;
+  }
 }
 
 /// The partner's new phone is waiting for approval (C9).
@@ -591,7 +637,7 @@ class RepairRequest extends Notifier<bool> {
   void set(bool v) => state = v;
 }
 
-/// A call is on screen: moments fly over it instead of bursting (K3).
+/// A call is on screen: moments fly over it instead of the chat (K3).
 final inCallProvider = NotifierProvider<InCall, bool>(InCall.new);
 
 class InCall extends Notifier<bool> {
