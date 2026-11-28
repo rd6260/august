@@ -163,6 +163,17 @@ One doodle you both picked, on both home screens, changing as either of you draw
 
 Code: `platform/doodle_widget.dart` (drawing it, and the bridge through `home_widget`), `app/widget_sync.dart` (while open), `net/widget_refresh.dart` (in the background), `android/…/DoodleWidget.kt` and `res/layout/doodle_widget.xml`.
 
+## Reminders
+
+Set from the **+** menu (Reminder): a title, an optional note, and when (quick picks "In an hour", "Tonight 21:00", "Tomorrow 09:00", or the date and time wheel). It's for both of you:
+
+- **In the chat:** one quiet line, like the chat's other notes: "🔔 Reminder set: Tomorrow 09:00". A tap opens it into the full card, in the missed calls' manner (the bell, "Reminder · Tomorrow 09:00", the title, the note, and who set it); another tap folds it back.
+- **When it's due:** each phone rings on its own, with August closed too. Every reminder still to come is scheduled with Android's exact alarms (`USE_EXACT_ALARM`; `SCHEDULE_EXACT_ALARM` on Android 12 and older), again on every launch, and again after a restart. The notification is on its own **Reminders** channel at the top importance: heads-up, on the lock screen, "⏰ Book the train" with the note in full. The partner's phone schedules it as the reminder arrives, from the push handler if August is closed.
+- **And in the chat again:** each phone adds a "Reminder · now" card at the bottom (the same full card, open from the start, never sent), at the time or the next time August opens.
+- Deleting a reminder takes its notification back.
+
+Code: `features/chat/reminder.dart` (the sheet, the card, `ReminderWatch`), `net/reminders.dart` (the notifications).
+
 ## Calls
 
 <img src="renders/calling_night.webp" width="24%" alt="Calling"> <img src="renders/incoming_night.webp" width="24%" alt="Incoming"> <img src="renders/voicecall_night.webp" width="24%" alt="Voice call"> <img src="renders/videocall_night.webp" width="24%" alt="Video call">
@@ -197,8 +208,9 @@ Code: `features/lock/lock_pages.dart`, `features/common/keypad.dart`, `data/sess
 
 ## Space
 
-The third tab (four tiles), for what the two of you share. "Space" in Doto over the dimmed wallpaper, with a round settings button at the top right in the chat's soft glassy style (like its call buttons); its cards are glass. It will hold more; for now:
+The third tab (four tiles), for what the two of you share: reminders, then media. "Space" in Doto over the dimmed wallpaper, with a round settings button at the top right in the chat's soft glassy style (like its call buttons); its cards are glass. It will hold more; for now:
 
+- **Reminders:** the next three still to come, soonest first (the title, when, who set it, the note), how many are coming up, and "New reminder" (the chat's sheet, sent into the chat). The header opens **Reminders**: those coming up, then the past ones, faded, with + for a new one.
 - **Media in the chat:** a card with the eight newest photos and videos (a video marked with its length) and how many there are. A photo opens the viewer, swiping through them all; the card's header opens **Media**, everything from the chat by month, newest first, three across.
 - **Settings** is behind the settings button (two sliders) at the top right, opened over the tabs; back returns to Space.
 

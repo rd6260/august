@@ -13,6 +13,7 @@ import '../media/media_pages.dart';
 import '../media/media_viewer.dart';
 import '../moments/poke_picker.dart';
 import '../music/music_pages.dart';
+import 'reminder.dart';
 import '../stickers/sticker_maker.dart';
 import '../stickers/tray.dart';
 
@@ -78,6 +79,10 @@ class ChatHooks {
             if (body != null) send(body);
           case AttachKind.doodle:
             final body = await doodle(context, ref);
+            if (body != null) send(body);
+          case AttachKind.reminder:
+            // For both of you: a card in the chat, and each phone rings.
+            final body = await showReminderSheet(context);
             if (body != null) send(body);
         }
     }

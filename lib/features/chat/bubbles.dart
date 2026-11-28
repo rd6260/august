@@ -29,6 +29,7 @@ import '../common/parts.dart';
 import '../common/sticker_view.dart';
 import '../common/toast.dart';
 import '../moments/moment_copy.dart';
+import 'reminder.dart';
 
 /// What a bubble can ask the chat to do.
 class BubbleActions {
@@ -1602,6 +1603,8 @@ class _Centred extends StatelessWidget {
     switch (m.body) {
       case MomentBody():
         return _MomentRow(m, partner);
+      case ReminderBody():
+        return ReminderCard(m, partner: partner);
       case CallBody(:final video, :final outcome, :final length):
         final icon = video ? VIcon.video : VIcon.phone;
         final kind = video ? 'video call' : 'voice call';

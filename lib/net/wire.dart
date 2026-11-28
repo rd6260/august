@@ -265,6 +265,15 @@ abstract final class Wire {
       'kind': kind.name,
       'text': text,
     },
+    ReminderBody(:final title, :final note, :final at, :final due, :final of) =>
+      {
+        't': 'reminder',
+        'title': title,
+        if (note.isNotEmpty) 'note': note,
+        'at': at.toUtc().toIso8601String(),
+        if (due) 'due': true,
+        'of': ?of,
+      },
   };
 
   static Body toBody(Map<String, Object?> j) => switch (j['t']) {
@@ -326,6 +335,13 @@ abstract final class Wire {
     'system' => SystemBody(
       SystemKind.values.byName(j['kind'] as String),
       j['text'] as String,
+    ),
+    'reminder' => ReminderBody(
+      title: j['title'] as String,
+      note: j['note'] as String? ?? '',
+      at: DateTime.parse(j['at'] as String).toLocal(),
+      due: j['due'] as bool? ?? false,
+      of: j['of'] as String?,
     ),
     final t => TextBody('This needs a newer August ($t)'),
   };

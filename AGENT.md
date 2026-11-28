@@ -193,6 +193,7 @@ Tell the user the APK was built with local Flutter (3.50), not CI's 3.47.9.
 | Stickers | `lib/features/stickers/` (`tray.dart`, `sticker_menu.dart`, `sticker_maker.dart` has `normalise`) |
 | Media (attach, gallery, preview, camera, viewer) | `lib/features/media/` |
 | Doodles and the home widget | `lib/features/doodles/`, `lib/platform/doodle_widget.dart`, `lib/net/widget_refresh.dart` |
+| Reminders (+ menu › Reminder; cards, notifications) | `lib/features/chat/reminder.dart`, `lib/net/reminders.dart` |
 | Moments (poke, hug, …) | `lib/features/moments/` (`moment_copy.dart`, `moment_flight.dart`, `poke_picker.dart`); the card is `_MomentRow` in `lib/features/chat/bubbles.dart`; `VMoment` in `lib/core/theme/v_colors.dart` |
 | Space (third tab: the chat's media; its settings button opens Settings) | `lib/features/space/space_page.dart` |
 | Settings, About, dev pages | `lib/features/settings/`, `lib/features/dev/dev_pages.dart` |

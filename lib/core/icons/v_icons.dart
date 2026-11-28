@@ -56,6 +56,7 @@ enum VIcon {
     'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6',
   ),
   home('M4 11l8-7l8 7M6 9.5V20h12V9.5M10 20v-5h4v5'),
+  bell('M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0'),
   // Space, the tab of things you share: four rounded tiles.
   space(
     'M6 4h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'

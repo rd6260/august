@@ -553,6 +553,13 @@ class MessagesNotifier extends Notifier<List<Message>> {
       if (m.id != id) m,
   ];
 
+  /// A note on this phone only, never sent: a reminder come due. Once
+  /// ([m]'s id is already here: nothing).
+  void addLocal(Message m) {
+    if (state.any((x) => x.id == m.id)) return;
+    state = [...state, m];
+  }
+
   void retry(String id) {
     final m = state.firstWhere((m) => m.id == id);
     state = [

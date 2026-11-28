@@ -490,6 +490,29 @@ class CallBody extends Body {
 /// The kinds of system row in the chat (B11).
 enum SystemKind { theme, wallpaper, paired, doodle }
 
+/// A reminder for both of you: [title], an optional [note], and when
+/// ([at]). Sent, it's a card in the chat on both phones, and each phone
+/// schedules its own notification for [at]. When it comes due, each phone
+/// adds a [due] card of its own (never sent) at the bottom of the chat,
+/// for the reminder [of].
+class ReminderBody extends Body {
+  const ReminderBody({
+    required this.title,
+    required this.at,
+    this.note = '',
+    this.due = false,
+    this.of,
+  });
+
+  final String title;
+  final String note;
+  final DateTime at;
+  final bool due;
+
+  /// The reminder's message id, on a [due] card.
+  final String? of;
+}
+
 class SystemBody extends Body {
   const SystemBody(this.kind, this.text);
   final SystemKind kind;
@@ -536,7 +559,10 @@ class Message {
 
   /// Moments, calls and system notes sit in the middle, not in a bubble.
   bool get centred =>
-      body is MomentBody || body is CallBody || body is SystemBody;
+      body is MomentBody ||
+      body is CallBody ||
+      body is SystemBody ||
+      body is ReminderBody;
 
   Message copyWith({
     Delivery? delivery,
@@ -569,6 +595,7 @@ class Message {
       MomentBody(:final moment) => moment.label,
       CallBody(:final video) => video ? 'Video call' : 'Voice call',
       SystemBody(:final text) => text,
+      ReminderBody(:final title) => 'Reminder: $title',
     },
     art: switch (body) {
       PhotoBody(:final photos) => photos.first.art,

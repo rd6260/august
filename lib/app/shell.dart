@@ -15,6 +15,7 @@ import '../core/widgets/v_ink.dart';
 import '../data/providers.dart';
 import '../data/models.dart';
 import '../features/calls/call_page.dart';
+import '../features/chat/reminder.dart';
 import '../features/common/overlay.dart';
 import '../features/onboarding/onboarding_pages.dart';
 import '../features/moments/moment_copy.dart';
@@ -173,6 +174,9 @@ class _AppShellState extends State<AppShell> {
           // rest shows without getting in the way: emoji flying over the
           // chat, its row there opening as a card, or a banner elsewhere.
           const _MomentListener(),
+          // Reminders: their notifications scheduled, and a card in the
+          // chat when one comes due.
+          const ReminderWatch(),
         ],
       ),
     );

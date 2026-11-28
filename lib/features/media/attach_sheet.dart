@@ -25,7 +25,7 @@ class AttachRecent extends AttachChoice {
   final List<Media> media;
 }
 
-/// One of the seven tiles.
+/// One of the eight tiles.
 class AttachTile extends AttachChoice {
   const AttachTile(this.kind);
   final AttachKind kind;
@@ -38,14 +38,15 @@ enum AttachKind {
   music('Music', VIcon.music),
   meme('Meme', VIcon.meme),
   doodle('Doodle', VIcon.doodle),
-  poke('Poke', VIcon.poke);
+  poke('Poke', VIcon.poke),
+  reminder('Reminder', VIcon.bell);
 
   const AttachKind(this.label, this.icon);
   final String label;
   final VIcon icon;
 }
 
-/// The attach sheet (C17): recent photos, then the seven tiles.
+/// The attach sheet (C17): recent photos, then the eight tiles.
 Future<AttachChoice?> showAttachSheet(
   BuildContext context, {
   bool recent = true,

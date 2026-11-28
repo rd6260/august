@@ -20,6 +20,7 @@ import 'config.dart';
 import 'crypto.dart';
 import 'local_store.dart';
 import 'neon_backend.dart';
+import 'reminders.dart';
 import 'vault.dart';
 import 'widget_refresh.dart';
 import '../platform/data_home.dart';
@@ -126,6 +127,7 @@ abstract final class Push {
         >();
     await android?.createNotificationChannel(messages);
     await android?.createNotificationChannel(moments);
+    await android?.createNotificationChannel(Reminders.channel);
     // The background check's old, louder channel (it's "checking" now).
     await android?.deleteNotificationChannel(channelId: 'background');
   }
@@ -155,12 +157,23 @@ abstract final class Push {
     // too, but nothing a person needs a notification for.
     if (env != null && env is! MessageEnvelope) return null;
     if (env case MessageEnvelope(:final message)) {
+      // A reminder from them: this phone rings for it too, when it's due,
+      // even if August isn't opened before then.
+      if (message.body case final ReminderBody r when !r.due) {
+        await Reminders.schedule(message.id, r, from: name);
+      }
       return switch (message.body) {
         MomentBody(:final moment) => (
           title: name,
           body: '${moment.emoji} ${moment.row(fromMe: false, partner: name)}',
           moment: true,
           tint: moment.color.toARGB32(),
+        ),
+        ReminderBody(:final title) => (
+          title: name,
+          body: '⏰ Set a reminder: $title',
+          moment: false,
+          tint: null,
         ),
         CallBody(:final video) => (
           title: name,
