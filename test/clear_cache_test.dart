@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:august/features/settings/settings_page.dart';
 import 'package:august/app/app.dart';
 import 'package:august/app/router.dart';
 import 'package:august/data/providers.dart';
@@ -43,8 +44,10 @@ void main() {
     await t.scrollUntilVisible(
       find.text('Clear cache'),
       300,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: settingsList(),
     );
+    await t.ensureVisible(find.text('Clear cache'));
+    await frames();
     await t.tap(find.text('Clear cache'));
     await frames();
     expect(find.text('Clear the cache?'), findsOneWidget);
@@ -61,3 +64,12 @@ void main() {
     await t.pump(const Duration(seconds: 5));
   });
 }
+
+/// Settings' own list. It's pushed over the tabs (from Space's settings button), so the
+/// tabs' lists are in the tree under it.
+Finder settingsList() => find
+    .descendant(
+      of: find.byType(SettingsPage),
+      matching: find.byType(Scrollable),
+    )
+    .first;

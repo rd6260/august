@@ -6,14 +6,21 @@ import '../core/widgets/v_motion_blur.dart';
 import '../features/chat/chat_page.dart';
 import '../features/doodles/doodles_page.dart';
 import '../features/onboarding/onboarding_pages.dart';
+import '../features/common/overlay.dart' show AugustPage;
 import '../features/settings/settings_page.dart';
+import '../features/space/space_page.dart';
 import 'shell.dart';
 
 /// Every path in the app.
 abstract final class Routes {
   static const chat = '/chat';
   static const doodles = '/doodles';
-  static const settings = '/settings';
+
+  /// The third tab: what the two of you share (media, for now).
+  static const space = '/space';
+
+  /// Settings, opened from Us's gear, over the tabs.
+  static const settings = '/space/settings';
 }
 
 final _rootKey = GlobalKey<NavigatorState>(debugLabel: 'root');
@@ -105,9 +112,19 @@ GoRouter buildRouter({
         StatefulShellBranch(
           routes: [
             GoRoute(
-              path: Routes.settings,
+              path: Routes.space,
               pageBuilder: (context, state) =>
-                  const NoTransitionPage(child: SettingsPage()),
+                  const NoTransitionPage(child: SpacePage()),
+              routes: [
+                GoRoute(
+                  path: 'settings',
+                  parentNavigatorKey: _rootKey,
+                  pageBuilder: (context, state) => AugustPage<void>(
+                    key: state.pageKey,
+                    child: const SettingsPage(),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

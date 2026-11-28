@@ -28,8 +28,8 @@ import 'update.dart';
 import '../../net/updater.dart';
 import '../doodles/doodles_page.dart' show showConfirm;
 
-/// Settings (C36): you, your partner, chat, notifications, privacy,
-/// stickers, storage and About.
+/// Settings (C36), from the gear on Us: you, your partner, chat,
+/// notifications, privacy, stickers, storage and About.
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
@@ -142,9 +142,10 @@ class SettingsPage extends ConsumerWidget {
     ];
     final since = pairing.since;
 
-    return VTabPage(
+    // Opened from Us's gear, over the tabs: back goes to Us.
+    return VDetailPage(
+      backLabel: 'Space',
       title: 'Settings',
-      veil: true,
       children: [
         VListGroup(
           dividerIndent: 72,

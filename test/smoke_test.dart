@@ -26,6 +26,7 @@ import 'package:august/features/moments/poke_picker.dart';
 import 'package:august/features/music/music_pages.dart';
 import 'package:august/features/onboarding/onboarding_pages.dart';
 import 'package:august/features/settings/settings_page.dart';
+import 'package:august/features/space/space_page.dart';
 import 'package:august/features/settings/settings_pages.dart';
 import 'package:august/features/stickers/sticker_maker.dart';
 import 'package:august/features/stickers/sticker_menu.dart';
@@ -89,7 +90,9 @@ void main() {
     // Doodles (C29–C35).
     'Doodles': () => const DoodlesPage(),
     'Board': () => const BoardPage(id: 'sunday'),
-    // Settings (C36–C41).
+    // Space, its media, and Settings behind its settings button (C36–C41).
+    'Space': () => const SpacePage(),
+    'All media': () => const AllMediaPage(),
     'Settings': () => const SettingsPage(),
     'Partner': () => const PartnerPage(),
     'Storage': () => const StoragePage(),

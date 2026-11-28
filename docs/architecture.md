@@ -106,7 +106,7 @@ Unpairing wipes the partner and the conversation. Uninstalling wipes the identit
 / (shell) ── /chat · /doodles · /settings
 ```
 
-- **The shell** (`shell.dart`) holds the three tabs, the frosted tab pill, the edge blurs (drawn once, outside the tab switch), the tab-switch cover and the update listener.
+- **The shell** (`shell.dart`) holds the three tabs (Chat, Doodles, Space; Settings is pushed from Space at `/space/settings`), the frosted tab pill, the edge blurs (drawn once, outside the tab switch), the tab-switch cover and the update listener.
 - **Redirects** follow `sessionProvider`: unpaired goes to onboarding, and locked shows the lock screen over everything.
 - **Transitions:** setup steps use `stepTransition` (the old step blurs out to the left, then the new one blurs in). Pushed pages, overlays and sheets use `VMotionBlur`. A covered page **stays in the tree** at opacity 0, never swapped for a placeholder; `test/step_transition_test.dart` guards this, because breaking it broke QR pairing.
 

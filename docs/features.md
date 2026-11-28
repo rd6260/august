@@ -195,7 +195,18 @@ Code: `features/chat/theme_sheet.dart`, `features/common/wallpaper.dart`, `app/a
 
 Code: `features/lock/lock_pages.dart`, `features/common/keypad.dart`, `data/session.dart`.
 
+## Space
+
+The third tab (four tiles), for what the two of you share. "Space" in Doto over the dimmed wallpaper, with a round settings button at the top right in the chat's soft glassy style (like its call buttons); its cards are glass. It will hold more; for now:
+
+- **Media in the chat:** a card with the eight newest photos and videos (a video marked with its length) and how many there are. A photo opens the viewer, swiping through them all; the card's header opens **Media**, everything from the chat by month, newest first, three across.
+- **Settings** is behind the settings button (two sliders) at the top right, opened over the tabs; back returns to Space.
+
+Code: `features/space/space_page.dart`.
+
 ## Settings
+
+Opened from the settings button on Space.
 
 <img src="renders/settings_night.webp" width="24%" alt="Settings"> <img src="renders/partner_night.webp" width="24%" alt="Partner"> <img src="renders/storage_night.webp" width="24%" alt="Storage"> <img src="renders/about_night.webp" width="24%" alt="About">
 

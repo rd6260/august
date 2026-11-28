@@ -59,7 +59,7 @@ void main() {
         // Inactive tabs show only their icon in the pill.
         for (final (icon, title) in [
           (VIcon.doodle, 'Doodles'),
-          (VIcon.gear, 'Settings'),
+          (VIcon.space, 'Space'),
           (VIcon.chat, 'Shruti'),
         ]) {
           // The bar takes taps for itself and picks the tab by position, so

@@ -35,7 +35,7 @@ class AppShell extends StatefulWidget {
   static const tabs = [
     VTabItem('Chat', VIcon.chat),
     VTabItem('Doodles', VIcon.doodle),
-    VTabItem('Settings', VIcon.gear),
+    VTabItem('Space', VIcon.space),
   ];
 
   static const exitWindow = Duration(seconds: 2);

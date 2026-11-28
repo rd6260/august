@@ -59,6 +59,18 @@ Future<T?> pushPage<T>(BuildContext context, WidgetBuilder builder) {
   ).push<T>(AugustPageRoute<T>(builder: builder));
 }
 
+/// A go_router page that opens as an [AugustPageRoute], for pages with a
+/// path of their own (Settings, under Us).
+class AugustPage<T> extends Page<T> {
+  const AugustPage({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Route<T> createRoute(BuildContext context) =>
+      AugustPageRoute<T>(settings: this, builder: (_) => child);
+}
+
 /// iOS's page route (slide, parallax, shadow, edge swipe back), kept
 /// see-through so the shared wallpaper shows under every page.
 class AugustPageRoute<T> extends PageRoute<T>

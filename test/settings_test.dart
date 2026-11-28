@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:august/features/settings/settings_page.dart';
 import 'package:august/app/app.dart';
 import 'package:august/app/router.dart';
 import 'package:august/core/widgets/v_controls.dart';
@@ -41,10 +42,10 @@ void main() {
     await t.scrollUntilVisible(
       find.text('Media on this phone'),
       300,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: settingsList(),
     );
     // Clear of the tab pill floating over the bottom.
-    await t.drag(find.byType(Scrollable).first, const Offset(0, -220));
+    await t.drag(settingsList(), const Offset(0, -220));
     await frames(t);
     await t.tap(find.text('Media on this phone'));
     await frames(t);
@@ -58,7 +59,7 @@ void main() {
     await t.scrollUntilVisible(
       find.text('Lock after'),
       300,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: settingsList(),
     );
     await t.tap(find.text('Lock after'));
     await frames(t);
@@ -77,7 +78,7 @@ void main() {
     await t.scrollUntilVisible(
       find.text('Version 0.34.3 · licences, developer'),
       300,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: settingsList(),
     );
     await t.tap(find.text('Version 0.34.3 · licences, developer'));
     await frames(t);
@@ -95,8 +96,10 @@ void main() {
     await t.scrollUntilVisible(
       find.text('Solid panels'),
       -300,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: settingsList(),
     );
+    await t.ensureVisible(find.text('Solid panels'));
+    await frames(t);
     await t.tap(
       find.descendant(
         of: find.ancestor(
@@ -113,10 +116,10 @@ void main() {
     await t.scrollUntilVisible(
       find.text('Shruti'),
       -300,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: settingsList(),
     );
     // Clear of the status bar at the top.
-    await t.drag(find.byType(Scrollable).first, const Offset(0, 220));
+    await t.drag(settingsList(), const Offset(0, 220));
     await frames(t);
     await t.tap(find.text('Shruti'));
     await frames(t);
@@ -139,3 +142,12 @@ void main() {
     await t.pump(const Duration(seconds: 5));
   });
 }
+
+/// Settings' own list. It's pushed over the tabs (from Space's settings button), so the
+/// tabs' lists are in the tree under it.
+Finder settingsList() => find
+    .descendant(
+      of: find.byType(SettingsPage),
+      matching: find.byType(Scrollable),
+    )
+    .first;
