@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:august/features/settings/settings_page.dart';
 import 'package:august/app/app.dart';
 import 'package:august/app/router.dart';
 import 'package:august/data/chat_theme.dart';
@@ -139,11 +140,21 @@ void main() {
       ),
     );
     await frames(t);
-    await t.scrollUntilVisible(
+    // Settings' own list: it's pushed over the tabs, whose lists are under
+    // it in the tree. dragUntilVisible, not scrollUntilVisible: that one
+    // waits for everything to settle after each drag, and something on
+    // these pages keeps animating, so with the right timing it never did.
+    await t.dragUntilVisible(
       find.text('Check for updates'),
-      300,
-      scrollable: find.byType(Scrollable).first,
+      find
+          .descendant(
+            of: find.byType(SettingsPage),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+      const Offset(0, -300),
     );
+    await frames(t);
     // Settings' card, and Chat's (its tab stays alive behind).
     expect(find.text('August 0.32.0 is out'), findsNWidgets(2));
     expect(find.text('Check for updates'), findsOneWidget);
