@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr/qr.dart';
 
+import '../settings/photo_crop.dart';
 import '../../core/icons/v_icons.dart';
 import '../../core/theme/v_colors.dart';
 import '../../core/theme/v_palette.dart';
@@ -162,8 +163,8 @@ class _NamePageState extends ConsumerState<NamePage> {
       setState(() => _photo = true); // the mock's stand-in picture
       return;
     }
-    final picked = await source.gallery();
-    final path = picked.where((m) => m.duration == null).firstOrNull?.path;
+    // Picked, then fitted in the circle.
+    final path = await pickProfilePhoto(context, source);
     if (path == null || !mounted) return;
     setState(() {
       _photo = true;

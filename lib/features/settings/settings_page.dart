@@ -23,6 +23,7 @@ import '../common/parts.dart';
 import '../common/toast.dart';
 import '../lock/lock_pages.dart';
 import '../stickers/sticker_maker.dart';
+import 'photo_crop.dart';
 import 'settings_pages.dart';
 import 'update.dart';
 import '../../net/updater.dart';
@@ -60,8 +61,8 @@ class SettingsPage extends ConsumerWidget {
       case 'photo':
         final source = ref.read(mediaSourceProvider);
         if (source == null) return;
-        final picked = await source.gallery();
-        final path = picked.where((m) => m.duration == null).firstOrNull?.path;
+        // Picked, then fitted in the circle.
+        final path = await pickProfilePhoto(context, source);
         if (path == null) return;
         ref.read(pairingProvider.notifier).setPhoto(path);
         unawaited(

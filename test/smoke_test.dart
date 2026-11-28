@@ -25,6 +25,7 @@ import 'package:august/features/moments/moment_flight.dart';
 import 'package:august/features/moments/poke_picker.dart';
 import 'package:august/features/music/music_pages.dart';
 import 'package:august/features/onboarding/onboarding_pages.dart';
+import 'package:august/features/settings/photo_crop.dart';
 import 'package:august/features/settings/settings_page.dart';
 import 'package:august/features/space/space_page.dart';
 import 'package:august/features/settings/settings_pages.dart';
@@ -94,6 +95,7 @@ void main() {
     'Space': () => const SpacePage(),
     'All media': () => const AllMediaPage(),
     'Settings': () => const SettingsPage(),
+    'Photo crop': () => const PhotoCrop(photo: 'mock:3'),
     'Partner': () => const PartnerPage(),
     'Storage': () => const StoragePage(),
     'Notifications': () => const NotificationsPage(),
