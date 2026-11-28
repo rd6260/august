@@ -39,6 +39,10 @@ class ChatPage extends ConsumerStatefulWidget {
 class ChatPageState extends ConsumerState<ChatPage> {
   final _scroll = ScrollController();
 
+  /// The list's padding: the strip between the header and the composer
+  /// where a message is fully in view.
+  EdgeInsets _clear = EdgeInsets.zero;
+
   /// When the chat opened: what arrives after it is read as it comes.
   final _openedAt = DateTime.now();
 
@@ -106,18 +110,48 @@ class ChatPageState extends ConsumerState<ChatPage> {
     if (_scroll.hasClients && _scroll.offset > 0) _toBottom();
   }
 
+  /// A message half under the header or the composer is scrolled fully
+  /// into view first, so the menu lights all of it, not the bars over it.
+  Future<void> _bringIntoView(MessageSpot? Function() locate) async {
+    final spot = locate();
+    if (spot == null || !_scroll.hasClients) return;
+    final at = spot.bounds;
+    final top = _clear.top;
+    final bottom = MediaQuery.sizeOf(context).height - _clear.bottom;
+    // The list is reversed: a larger offset moves messages down.
+    final by = at.top < top
+        ? top - at.top + 8
+        : at.bottom > bottom
+        ? -(at.bottom - bottom + 8)
+        : 0.0;
+    if (by == 0) return;
+    final p = _scroll.position;
+    final to = (p.pixels + by).clamp(p.minScrollExtent, p.maxScrollExtent);
+    if (to == p.pixels) return;
+    await _scroll.animateTo(
+      to,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
   Future<void> _onLongPress(Message m) async {
+    MessageSpot? locate() => spotOf(m.id);
     final body = m.body;
     final partner = ref.read(pairingProvider).partner.name;
     // A sticker: the sticker menu (keep it, favourite it), with Reply and
     // Delete for the message.
     if (body is StickerBody) {
+      await _bringIntoView(locate);
+      if (!mounted) return;
       final pick = await showStickerMenu(
         context,
         body.sticker,
         from: m.fromMe ? 'You sent this' : 'From $partner',
         chat: true,
         onReact: (e) => _messages.react(m.id, e),
+        locate: locate,
+        fromMe: m.fromMe,
       );
       if (!mounted) return;
       switch (pick) {
@@ -130,7 +164,9 @@ class ChatPageState extends ConsumerState<ChatPage> {
       }
       return;
     }
-    final action = await showMessageActions(context, m: m, partner: partner);
+    await _bringIntoView(locate);
+    if (!mounted) return;
+    final action = await showMessageActions(context, m: m, locate: locate);
     if (!mounted || action == null) return;
     switch (action) {
       case ReactAction(:final emoji):
@@ -337,7 +373,7 @@ class ChatPageState extends ConsumerState<ChatPage> {
                       actions: actions,
                       playing: _playing,
                       fresh: _fresh(messages),
-                      padding: EdgeInsets.fromLTRB(
+                      padding: _clear = EdgeInsets.fromLTRB(
                         14,
                         top + 64 + banners,
                         14,

@@ -43,6 +43,68 @@ class BubbleActions {
   final void Function(Message m, String emoji)? onReact;
 }
 
+/// Where a message is drawn on screen: its bubble, and the reaction chips
+/// tucked under it if it has any, in screen coordinates.
+@immutable
+class MessageSpot {
+  const MessageSpot(this.bubble, [this.chips, this.soft = false]);
+
+  final RRect bubble;
+  final RRect? chips;
+
+  /// No bubble to outline (a sticker, a big emoji): light it softly.
+  final bool soft;
+
+  Rect get bounds => chips == null
+      ? bubble.outerRect
+      : bubble.outerRect.expandToInclude(chips!.outerRect);
+
+  @override
+  bool operator ==(Object other) =>
+      other is MessageSpot &&
+      other.bubble == bubble &&
+      other.chips == chips &&
+      other.soft == soft;
+
+  @override
+  int get hashCode => Object.hash(bubble, chips, soft);
+}
+
+/// Where the message with [id] is drawn on screen now, or null if it
+/// isn't (scrolled away, deleted). The long-press menu follows it with this.
+MessageSpot? spotOf(String id) {
+  final d = _drawn[id];
+  final b = _onScreen(d?.bubble);
+  if (d == null || b == null) return null;
+  final c = _onScreen(d.chips);
+  return MessageSpot(
+    // A round video is a circle; null stands for that.
+    (d.shape ?? BorderRadius.circular(b.shortestSide / 2)).toRRect(b),
+    c == null
+        ? null
+        : RRect.fromRectAndRadius(c, Radius.circular(c.height / 2)),
+    d.soft,
+  );
+}
+
+/// The latest bubble and chips a message was built into. A small entry per
+/// message drawn this run; stale contexts are skipped by [_onScreen].
+class _Drawn {
+  BuildContext? bubble;
+  BuildContext? chips;
+  BorderRadius? shape;
+  bool soft = false;
+}
+
+final _drawn = <String, _Drawn>{};
+
+Rect? _onScreen(BuildContext? c) {
+  if (c == null || !c.mounted) return null;
+  final box = c.findRenderObject();
+  if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+  return box.localToGlobal(Offset.zero) & box.size;
+}
+
 /// One message as the chat draws it (B1–B12).
 class MessageView extends StatelessWidget {
   const MessageView({
@@ -97,6 +159,23 @@ class MessageView extends StatelessWidget {
           )
         : bare;
     final failed = m.fromMe && m.delivery == Delivery.failed;
+    // Where this message is drawn, by id: the long-press menu looks it up
+    // after every frame, and must find the bubble as drawn now (gaining a
+    // reaction rebuilds it), not as it was when it was pressed.
+    final drawn = _drawn.putIfAbsent(m.id, _Drawn.new)
+      ..shape = switch (m.body) {
+        _ when bare is _Bubble && !failed => BorderRadius.only(
+          topLeft: const Radius.circular(20),
+          topRight: const Radius.circular(20),
+          bottomLeft: Radius.circular(m.fromMe ? 20 : 6),
+          bottomRight: Radius.circular(m.fromMe ? 6 : 20),
+        ),
+        RoundVideoBody() when m.reply == null => null,
+        _ when bare is _Bubble => BorderRadius.circular(20),
+        _ => BorderRadius.circular(14),
+      }
+      ..soft = bare is! _Bubble && bare is! _RoundVideo;
+
     return _SwipeToReply(
       onReply: actions.onReply == null ? null : () => actions.onReply!(m),
       child: GestureDetector(
@@ -126,7 +205,13 @@ class MessageView extends StatelessWidget {
                   child: _WithReactions(
                     message: m,
                     onReact: actions.onReact,
-                    child: content,
+                    onChips: (c) => drawn.chips = c,
+                    child: Builder(
+                      builder: (c) {
+                        drawn.bubble = c;
+                        return content;
+                      },
+                    ),
                   ),
                 ),
               ],
@@ -418,11 +503,15 @@ class _WithReactions extends StatelessWidget {
     required this.message,
     required this.child,
     this.onReact,
+    this.onChips,
   });
 
   final Message message;
   final Widget child;
   final void Function(Message m, String emoji)? onReact;
+
+  /// Hands over the chips' context, so the long-press menu can light them.
+  final ValueSetter<BuildContext>? onChips;
 
   @override
   Widget build(BuildContext context) {
@@ -441,29 +530,34 @@ class _WithReactions extends StatelessWidget {
           offset: Offset(0, message.body is StickerBody ? 3 : -7),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Wrap(
-              spacing: 4,
-              children: [
-                for (final r in rs)
-                  r.mine
-                      ? VPill(
-                          r.count > 1 ? '${r.emoji} ${r.count}' : r.emoji,
-                          fill: VFill.filled,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          onTap: onReact == null
-                              ? null
-                              : () => onReact!(message, r.emoji),
-                        )
-                      : _TheirReaction(
-                          r.count > 1 ? '${r.emoji} ${r.count}' : r.emoji,
-                          onTap: onReact == null
-                              ? null
-                              : () => onReact!(message, r.emoji),
-                        ),
-              ],
+            child: Builder(
+              builder: (c) {
+                onChips?.call(c);
+                return Wrap(
+                  spacing: 4,
+                  children: [
+                    for (final r in rs)
+                      r.mine
+                          ? VPill(
+                              r.count > 1 ? '${r.emoji} ${r.count}' : r.emoji,
+                              fill: VFill.filled,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              onTap: onReact == null
+                                  ? null
+                                  : () => onReact!(message, r.emoji),
+                            )
+                          : _TheirReaction(
+                              r.count > 1 ? '${r.emoji} ${r.count}' : r.emoji,
+                              onTap: onReact == null
+                                  ? null
+                                  : () => onReact!(message, r.emoji),
+                            ),
+                  ],
+                );
+              },
             ),
           ),
         ),

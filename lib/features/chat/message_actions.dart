@@ -2,16 +2,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../core/icons/v_icons.dart';
-import '../../core/theme/v_palette.dart';
 import '../../core/theme/v_text.dart';
-import '../../core/widgets/v_glass.dart';
 import '../../core/widgets/v_ink.dart';
 import '../../data/models.dart';
-import '../common/action_group.dart';
-import '../common/overlay.dart';
+import '../common/action_group.dart' show ActionRow;
 import '../common/parts.dart';
-import '../common/reaction_bar.dart';
 import 'bubbles.dart';
+import 'lit_menu.dart';
 
 /// What was picked on the message actions overlay.
 sealed class MessageAction {
@@ -39,25 +36,27 @@ class DeleteAction extends MessageAction {
   const DeleteAction();
 }
 
-/// Opens the long-press overlay for [m] (B13).
+/// Opens the long-press menu for [m] (B13) over the message itself: the
+/// chat dims around it, and the reactions and actions pop in beside it.
+/// [locate] finds the message on screen ([spotOf]).
 Future<MessageAction?> showMessageActions(
   BuildContext context, {
   required Message m,
-  required String partner,
-}) => showOverlayPage<MessageAction>(
+  required MessageSpot? Function() locate,
+}) => pushLitMenu<MessageAction>(
   context,
-  (_) => MessageActions(message: m, partner: partner),
+  (_) => MessageActions(message: m, locate: locate),
 );
 
 class MessageActions extends StatelessWidget {
   const MessageActions({
     super.key,
     required this.message,
-    required this.partner,
+    required this.locate,
   });
 
   final Message message;
-  final String partner;
+  final MessageSpot? Function() locate;
 
   /// Photos, videos and GIFs/memes can be saved to the phone; stickers
   /// stay in August (they're kept with Long-press › Keep in the tray).
@@ -82,108 +81,33 @@ class MessageActions extends StatelessWidget {
         'Seen ${hhmm(m.seenAt ?? m.at)}',
     ].join(' · ');
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        GestureDetector(
-          onTap: () => Navigator.of(context).pop(),
-          child: ColoredBox(color: VPalette.of(context).popupScrim),
+    return LitMenu(
+      locate: locate,
+      fromMe: m.fromMe,
+      onReact: (e) => Navigator.of(context).pop(ReactAction(e)),
+      header: Text(
+        info,
+        style: VText.secondary.copyWith(
+          fontSize: 12,
+          color: VInk.of(context).withValues(alpha: 0.55),
         ),
-        SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 120, 14, 0),
-            child: Column(
-              crossAxisAlignment: m.fromMe
-                  ? CrossAxisAlignment.end
-                  : CrossAxisAlignment.start,
-              children: [
-                ReactionBar(
-                  onPick: (e) => Navigator.of(context).pop(ReactAction(e)),
-                ),
-                const SizedBox(height: 10),
-                IgnorePointer(
-                  child: MessageView(message: m, partner: partner),
-                ),
-              ],
-            ),
+      ),
+      rows: [
+        ActionRow(VIcon.reply, 'Reply', () => pick(const ReplyAction())),
+        if (m.body is TextBody)
+          ActionRow(VIcon.copy, 'Copy', () => pick(const CopyAction())),
+        if (_media)
+          ActionRow(
+            VIcon.download,
+            'Save media',
+            () => pick(const SaveAction()),
           ),
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: VGlass(
-            radius: 28,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            tint: VPalette.of(context).glassSheet,
-            blur: 14,
-            border: false,
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Center(child: _Handle()),
-                    const SizedBox(height: 12),
-                    // When it was sent, delivered and seen: a quiet line.
-                    Text(
-                      info,
-                      textAlign: TextAlign.center,
-                      style: VText.secondary.copyWith(
-                        color: VInk.of(context).withValues(alpha: 0.55),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    ActionGroup(
-                      rows: [
-                        ActionRow(
-                          VIcon.reply,
-                          'Reply',
-                          () => pick(const ReplyAction()),
-                        ),
-                        if (m.body is TextBody)
-                          ActionRow(
-                            VIcon.copy,
-                            'Copy',
-                            () => pick(const CopyAction()),
-                          ),
-                        if (_media)
-                          ActionRow(
-                            VIcon.download,
-                            'Save media',
-                            () => pick(const SaveAction()),
-                          ),
-                        ActionRow(
-                          VIcon.trash,
-                          'Delete for me',
-                          () => pick(const DeleteAction()),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        ActionRow(
+          VIcon.trash,
+          'Delete for me',
+          () => pick(const DeleteAction()),
         ),
       ],
     );
   }
-}
-
-class _Handle extends StatelessWidget {
-  const _Handle();
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 36,
-    height: 4,
-    decoration: BoxDecoration(
-      color: VInk.of(context).withValues(alpha: 0.3),
-      borderRadius: BorderRadius.circular(2),
-    ),
-  );
 }

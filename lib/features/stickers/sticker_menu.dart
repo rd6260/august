@@ -14,6 +14,8 @@ import '../common/overlay.dart';
 import '../common/reaction_bar.dart';
 import '../common/sticker_view.dart';
 import '../common/toast.dart';
+import '../chat/bubbles.dart' show MessageSpot;
+import '../chat/lit_menu.dart';
 
 /// What a [showStickerMenu] hands back for its caller to do; the library
 /// changes (keep, favourite, remove) it makes itself.
@@ -38,8 +40,10 @@ enum StickerPick {
 /// - one of your packs' (Ours): Delete sticker;
 /// - [recent]: Remove from recent; [chat]: Reply and Delete for me.
 ///
-/// In the chat, [onReact] puts the quick reactions over the sheet, as on
-/// any message; picking one closes the menu.
+/// [onReact] adds the quick reactions, as on any message; picking one
+/// closes the menu. Given [locate] (a sticker in the chat), it opens as the
+/// chat's floating menu over the sticker itself, lit where it sits (see
+/// [LitMenu]); otherwise (the tray) as a sheet with a big look at it.
 Future<StickerPick?> showStickerMenu(
   BuildContext context,
   Sticker sticker, {
@@ -47,18 +51,22 @@ Future<StickerPick?> showStickerMenu(
   bool recent = false,
   bool chat = false,
   ValueChanged<String>? onReact,
+  MessageSpot? Function()? locate,
+  bool fromMe = false,
 }) {
   HapticFeedback.mediumImpact();
-  return showOverlayPage<StickerPick>(
-    context,
-    (_) => _StickerMenu(
-      sticker: sticker,
-      from: from,
-      recent: recent,
-      chat: chat,
-      onReact: onReact,
-    ),
+  Widget menu(BuildContext _) => _StickerMenu(
+    sticker: sticker,
+    from: from,
+    recent: recent,
+    chat: chat,
+    onReact: onReact,
+    locate: locate,
+    fromMe: fromMe,
   );
+  return locate == null
+      ? showOverlayPage<StickerPick>(context, menu)
+      : pushLitMenu<StickerPick>(context, menu);
 }
 
 class _StickerMenu extends ConsumerWidget {
@@ -68,6 +76,8 @@ class _StickerMenu extends ConsumerWidget {
     required this.recent,
     required this.chat,
     this.onReact,
+    this.locate,
+    this.fromMe = false,
   });
 
   final Sticker sticker;
@@ -77,6 +87,8 @@ class _StickerMenu extends ConsumerWidget {
   final bool recent;
   final bool chat;
   final ValueChanged<String>? onReact;
+  final MessageSpot? Function()? locate;
+  final bool fromMe;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -113,6 +125,76 @@ class _StickerMenu extends ConsumerWidget {
         : owned == null || hidden
         ? 'Not in your favourites'
         : 'In "${pack!.name}"';
+
+    final rows = <ActionRow>[
+      if (!starred)
+        ActionRow(VIcon.star, 'Add to favourites', () {
+          if (owned != null) {
+            n.toggleFavourite(owned.id);
+          } else {
+            // Kept (in the hidden "Saved"), as a favourite.
+            final p = into();
+            if (p == null) return;
+            n.add(p, sticker.withFavourite(true));
+          }
+          done('In your favourites');
+        })
+      else
+        ActionRow(VIcon.star, 'Remove from favourites', () {
+          // One you made keeps its place in its pack; one
+          // from elsewhere goes (it was only a favourite).
+          hidden ? n.remove(owned!.id) : n.toggleFavourite(owned!.id);
+          done('Not in your favourites');
+        }),
+      if (owned != null && !hidden)
+        ActionRow(VIcon.trash, 'Delete sticker', () {
+          n.remove(owned.id);
+          done('Sticker deleted');
+        }),
+      if (recent)
+        ActionRow(
+          VIcon.close,
+          'Remove from recent',
+          () => done(null, StickerPick.forget),
+        ),
+      if (chat) ...[
+        ActionRow(VIcon.reply, 'Reply', () => done(null, StickerPick.reply)),
+        ActionRow(
+          VIcon.trash,
+          'Delete for me',
+          () => done(null, StickerPick.delete),
+        ),
+      ],
+    ];
+
+    // In the chat: the floating menu over the sticker itself.
+    if (locate case final locate?) {
+      return LitMenu(
+        locate: locate,
+        fromMe: fromMe,
+        onReact: onReact == null
+            ? null
+            : (e) {
+                Navigator.of(context).pop();
+                onReact!(e);
+              },
+        header: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(from, style: VText.inter(14, weight: 600)),
+            const SizedBox(height: 2),
+            Text(
+              status,
+              style: VText.secondary.copyWith(
+                fontSize: 12,
+                color: ink.withValues(alpha: 0.55),
+              ),
+            ),
+          ],
+        ),
+        rows: rows,
+      );
+    }
 
     return Stack(
       children: [
@@ -185,54 +267,7 @@ class _StickerMenu extends ConsumerWidget {
                           ),
                         ),
                         const SizedBox(height: 16),
-                        ActionGroup(
-                          rows: [
-                            if (!starred)
-                              ActionRow(VIcon.star, 'Add to favourites', () {
-                                if (owned != null) {
-                                  n.toggleFavourite(owned.id);
-                                } else {
-                                  // Kept (in the hidden "Saved"), as a favourite.
-                                  final p = into();
-                                  if (p == null) return;
-                                  n.add(p, sticker.withFavourite(true));
-                                }
-                                done('In your favourites');
-                              })
-                            else
-                              ActionRow(VIcon.star, 'Remove from favourites', () {
-                                // One you made keeps its place in its pack; one
-                                // from elsewhere goes (it was only a favourite).
-                                hidden
-                                    ? n.remove(owned!.id)
-                                    : n.toggleFavourite(owned!.id);
-                                done('Not in your favourites');
-                              }),
-                            if (owned != null && !hidden)
-                              ActionRow(VIcon.trash, 'Delete sticker', () {
-                                n.remove(owned.id);
-                                done('Sticker deleted');
-                              }),
-                            if (recent)
-                              ActionRow(
-                                VIcon.close,
-                                'Remove from recent',
-                                () => done(null, StickerPick.forget),
-                              ),
-                            if (chat) ...[
-                              ActionRow(
-                                VIcon.reply,
-                                'Reply',
-                                () => done(null, StickerPick.reply),
-                              ),
-                              ActionRow(
-                                VIcon.trash,
-                                'Delete for me',
-                                () => done(null, StickerPick.delete),
-                              ),
-                            ],
-                          ],
-                        ),
+                        ActionGroup(rows: rows),
                       ],
                     ),
                   ),

@@ -53,7 +53,7 @@ void main() {
     'Decoy PIN': () => const DecoyPinPage(),
     // Chat and its sheets (C15–C28, B13).
     'Message actions': () =>
-        MessageActions(message: MockData.messages()[4], partner: 'Shruti'),
+        MessageActions(message: MockData.messages()[4], locate: () => null),
     'Theme sheet': () => const ThemeSheet(),
     'Wallpaper crop': () => const WallpaperCrop(photo: 'mock:3'),
     'Poke picker': () => const PokePicker(partner: 'Shruti'),
