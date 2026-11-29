@@ -164,6 +164,13 @@ void main() {
     await t.tap(find.bySemanticsLabel('Video call'));
     await frames(t, 4500);
     expect(find.bySemanticsLabel('End call'), findsOneWidget);
+    // A tap on the video hides the controls; another brings them back.
+    await t.tapAt(const Offset(195, 420));
+    await frames(t, 300);
+    expect(find.bySemanticsLabel('End call').hitTestable(), findsNothing);
+    await t.tapAt(const Offset(195, 420));
+    await frames(t, 300);
+    expect(find.bySemanticsLabel('End call').hitTestable(), findsOneWidget);
     // A video call starts on the speaker; a tap swaps to the phone.
     expect(find.bySemanticsLabel('Speaker'), findsOneWidget);
     await t.tap(find.bySemanticsLabel('Speaker'));

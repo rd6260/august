@@ -18,7 +18,6 @@ import '../../data/providers.dart';
 import '../common/art.dart';
 import '../common/avatar.dart';
 import '../common/glass_dialog.dart';
-import '../../core/theme/v_palette.dart';
 import '../common/parts.dart';
 import '../common/rotation.dart';
 import '../../net/push.dart' show Push, declinedFile;
@@ -175,6 +174,10 @@ class _CallPageState extends ConsumerState<CallPage>
   }
 
   bool _front = true;
+
+  /// A video call's controls (and name, time) are showing: a tap on the
+  /// video hides them, another brings them back.
+  bool _chrome = true;
   Duration _length = Duration.zero;
   Timer? _clock;
   Timer? _answer;
@@ -558,45 +561,48 @@ class _CallPageState extends ConsumerState<CallPage>
     });
     final flight = _flight;
     final partner = ref.watch(pairingProvider).partner;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        if (widget.minimized && _floating)
-          // In its own window over everything (CallOverlay.kt).
-          const SizedBox.shrink()
-        else if (widget.minimized)
-          _Island(
-            video: _video && _stage == CallStage.connected,
-            partner: partner,
-            length: _stage == CallStage.connected ? _length : null,
-            remote: _link?.remoteView(),
-            local: _cameraOff ? null : _link?.localView(mirror: _front),
-            onOpen: () {
-              HapticFeedback.selectionClick();
-              ref.read(callMinimizedProvider.notifier).set(false);
-            },
-            onEnd: _end,
-          )
-        else
-          _body(context),
-        if (flight != null)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: MomentFlight(
-                key: ValueKey(flight),
-                moment: flight.moment,
-                onDone: () {
-                  if (mounted) setState(() => _flight = null);
-                },
+    // The chat's clean look throughout: outlines become soft fills.
+    return VQuiet(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (widget.minimized && _floating)
+            // In its own window over everything (CallOverlay.kt).
+            const SizedBox.shrink()
+          else if (widget.minimized)
+            _Island(
+              video: _video && _stage == CallStage.connected,
+              partner: partner,
+              length: _stage == CallStage.connected ? _length : null,
+              remote: _link?.remoteView(),
+              local: _cameraOff ? null : _link?.localView(mirror: _front),
+              onOpen: () {
+                HapticFeedback.selectionClick();
+                ref.read(callMinimizedProvider.notifier).set(false);
+              },
+              onEnd: _end,
+            )
+          else
+            _body(context),
+          if (flight != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: MomentFlight(
+                  key: ValueKey(flight),
+                  moment: flight.moment,
+                  onDone: () {
+                    if (mounted) setState(() => _flight = null);
+                  },
+                ),
               ),
             ),
-          ),
-        if (_floatAsk)
-          _FloatAsk(
-            onOpen: _openFloatSettings,
-            onLater: () => setState(() => _floatAsk = false),
-          ),
-      ],
+          if (_floatAsk)
+            _FloatAsk(
+              onOpen: _openFloatSettings,
+              onLater: () => setState(() => _floatAsk = false),
+            ),
+        ],
+      ),
     );
   }
 
@@ -609,9 +615,8 @@ class _CallPageState extends ConsumerState<CallPage>
   );
 
   /// Over the controls: where the call plays, picked from a list.
-  Widget _outputsPanel() => VGlass(
-    radius: 24,
-    tint: VPalette.of(context).glassSheet,
+  Widget _outputsPanel() => VClearGlass(
+    tint: _overVideo,
     child: Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Column(
@@ -654,9 +659,9 @@ class _CallPageState extends ConsumerState<CallPage>
   );
 
   /// Over the controls: a moment to send.
-  Widget _momentsStrip() => VGlass(
+  Widget _momentsStrip() => VClearGlass(
     radius: 999,
-    tint: VPalette.of(context).glassSheet,
+    tint: _overVideo,
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       child: Row(
@@ -682,6 +687,12 @@ class _CallPageState extends ConsumerState<CallPage>
       ),
     ),
   );
+
+  /// Glass over a video is dark (the video is); over the wallpaper, the
+  /// surface's.
+  Color? get _overVideo => _stage == CallStage.connected && _video
+      ? VColors.black.withValues(alpha: 0.35)
+      : null;
 
   /// The open panel (outputs or moments), floating above [bottom].
   Widget? _panel(double bottom) {
@@ -730,10 +741,18 @@ class _CallPageState extends ConsumerState<CallPage>
             _link?.cameraOff(_cameraOff);
           },
           onEnd: _end,
+          chrome: _chrome,
+          onToggle: () => setState(() {
+            _chrome = !_chrome;
+            if (!_chrome) {
+              _picking = false;
+              _moments = false;
+            }
+          }),
         ),
       );
     }
-    final panel = _panel(MediaQuery.paddingOf(context).bottom + 250);
+    final panel = _panel(MediaQuery.paddingOf(context).bottom + 270);
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -755,58 +774,63 @@ class _CallPageState extends ConsumerState<CallPage>
               },
               const Spacer(),
               Padding(
-                padding: const EdgeInsets.fromLTRB(30, 0, 30, 44),
-                child: switch (_stage) {
-                  CallStage.calling => Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      _Control(
-                        VIcon.micOff,
-                        _muted ? 'Muted' : 'Mute',
-                        on: _muted,
-                        onTap: () {
-                          setState(() => _muted = !_muted);
-                          _link?.mute(_muted);
-                        },
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                child: VClearGlass(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 22, 16, 18),
+                    child: switch (_stage) {
+                      CallStage.calling => Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          _Control(
+                            VIcon.micOff,
+                            _muted ? 'Muted' : 'Mute',
+                            on: _muted,
+                            onTap: () {
+                              setState(() => _muted = !_muted);
+                              _link?.mute(_muted);
+                            },
+                          ),
+                          const SizedBox(width: 34),
+                          _Control(
+                            VIcon.phone,
+                            'End',
+                            on: true,
+                            end: true,
+                            onTap: _end,
+                          ),
+                          const SizedBox(width: 34),
+                          _Control(
+                            _outIcon(_current),
+                            _current.name,
+                            on: _out != 'earpiece',
+                            onTap: () => unawaited(_outputTap()),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 34),
-                      _Control(
-                        VIcon.phone,
-                        'End',
-                        on: true,
-                        end: true,
-                        onTap: _end,
+                      CallStage.incoming => Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: [
+                          _Control(
+                            VIcon.phone,
+                            'Decline',
+                            size: 72,
+                            end: true,
+                            onTap: _end,
+                          ),
+                          _Control(
+                            _video ? VIcon.video : VIcon.phone,
+                            'Accept',
+                            size: 72,
+                            on: true,
+                            onTap: _accept,
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 34),
-                      _Control(
-                        _outIcon(_current),
-                        _current.name,
-                        on: _out != 'earpiece',
-                        onTap: () => unawaited(_outputTap()),
-                      ),
-                    ],
+                      CallStage.connected => _grid(),
+                    },
                   ),
-                  CallStage.incoming => Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      _Control(
-                        VIcon.phone,
-                        'Decline',
-                        size: 72,
-                        end: true,
-                        onTap: _end,
-                      ),
-                      _Control(
-                        _video ? VIcon.video : VIcon.phone,
-                        'Accept',
-                        size: 72,
-                        on: true,
-                        onTap: _accept,
-                      ),
-                    ],
-                  ),
-                  CallStage.connected => _grid(),
-                },
+                ),
               ),
             ],
           ),
@@ -834,6 +858,8 @@ class _CallPageState extends ConsumerState<CallPage>
             child: VOutlined(
               radius: 110,
               outline: dashed ? VOutline.dashed : VOutline.solid,
+              color: VInk.of(context).withValues(alpha: 0.35),
+              quietable: false,
               child: const SizedBox.expand(),
             ),
           ),
@@ -842,30 +868,37 @@ class _CallPageState extends ConsumerState<CallPage>
     ),
   );
 
+  TextStyle get _eyebrow =>
+      VText.eyebrow.copyWith(color: VInk.of(context).withValues(alpha: 0.6));
+
   Widget _calling(Person p) => Column(
     children: [
-      Text(_video ? 'VIDEO CALL' : 'VOICE CALL', style: VText.eyebrow),
+      Text(_video ? 'VIDEO CALL' : 'VOICE CALL', style: _eyebrow),
       const SizedBox(height: 10),
       _rings(Avatar(p, size: 130), dashed: true),
       const SizedBox(height: 10),
       Text(p.name, style: VText.doto(44, weight: 900, height: 1)),
       const SizedBox(height: 10),
-      Text('Ringing…', style: VText.inter(15)),
+      Text('Ringing…', style: _quiet(15)),
     ],
   );
+
+  TextStyle _quiet(double size) =>
+      VText.inter(size)
+          .copyWith(color: VInk.of(context).withValues(alpha: 0.7));
 
   Widget _incoming(Person p) => Column(
     children: [
       Text(
         '${_video ? 'VIDEO' : 'VOICE'} CALL · DIRECT AND ENCRYPTED',
-        style: VText.eyebrow,
+        style: _eyebrow,
       ),
       const SizedBox(height: 10),
       _rings(Avatar(p, size: 130, filled: true)),
       const SizedBox(height: 10),
       Text(p.name, style: VText.doto(44, weight: 900, height: 1)),
       const SizedBox(height: 10),
-      Text('is calling you', style: VText.inter(15)),
+      Text('is calling you', style: _quiet(15)),
       const SizedBox(height: 16),
       VPill(
         'Reply with a message',
@@ -891,7 +924,7 @@ class _CallPageState extends ConsumerState<CallPage>
         children: [
           const VIconView(VIcon.lock, size: 15),
           const SizedBox(width: 6),
-          Text('Direct, phone to phone · encrypted', style: VText.inter(13)),
+          Text('Direct, phone to phone · encrypted', style: _quiet(13)),
         ],
       ),
       const SizedBox(height: 12),
@@ -990,6 +1023,7 @@ class _Control extends StatelessWidget {
         ? Text(emoji!, style: const TextStyle(fontSize: 26, height: 1))
         : VIconView(icon, size: 24, color: on ? paper : ink);
     if (end) glyph = Transform.rotate(angle: 2.36, child: glyph);
+    // The chat's plus menu: soft circles, no outlines; on is ink.
     return Semantics(
       button: true,
       label: label,
@@ -1000,16 +1034,63 @@ class _Control extends StatelessWidget {
           children: [
             SizedBox.square(
               dimension: size,
-              child: VOutlined(
-                radius: size / 2,
-                outline: on || tint != null ? VOutline.none : VOutline.solid,
-                fill: tint ?? (on ? ink : VColors.transparent),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: tint ?? (on ? ink : ink.withValues(alpha: 0.1)),
+                ),
                 child: Center(child: glyph),
               ),
             ),
             const SizedBox(height: 8),
-            Text(label, style: VText.inter(12, weight: 500)),
+            Text(
+              label,
+              style: VText.inter(
+                12,
+                weight: 500,
+              ).copyWith(color: ink.withValues(alpha: 0.8)),
+            ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A round button on the video's dark glass: a soft white circle, or
+/// white when [on].
+class _Soft extends StatelessWidget {
+  const _Soft({
+    required this.icon,
+    required this.size,
+    required this.onTap,
+    this.on = false,
+  });
+
+  final VIcon icon;
+  final double size;
+  final VoidCallback onTap;
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = VInk.of(context);
+    return VTappable(
+      onTap: onTap,
+      child: SizedBox.square(
+        dimension: size,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: on ? ink : ink.withValues(alpha: 0.14),
+          ),
+          child: Center(
+            child: VIconView(
+              icon,
+              size: size / 2,
+              color: on ? VColors.onColor(ink) : ink,
+            ),
+          ),
         ),
       ),
     );
@@ -1066,6 +1147,8 @@ class _VideoCall extends StatelessWidget {
     required this.outputLabel,
     required this.onOutput,
     required this.onMoment,
+    required this.chrome,
+    required this.onToggle,
     this.onShrink,
     this.panel,
     this.remote,
@@ -1080,6 +1163,11 @@ class _VideoCall extends StatelessWidget {
 
   /// Shrinks the call to its island (hosted calls).
   final VoidCallback? onShrink;
+
+  /// The controls, name and time are showing; a tap on the video
+  /// toggles them.
+  final bool chrome;
+  final VoidCallback onToggle;
 
   /// The outputs or the moments, open over the controls.
   final Widget? panel;
@@ -1104,35 +1192,40 @@ class _VideoCall extends StatelessWidget {
     final bottom = pad.bottom;
     // In landscape the controls stand in a column down the right side.
     final wide = isLandscape(context);
-    const b = 50.0;
+    // Faded out (and not tappable) while hidden.
+    Widget shown(Widget child) => IgnorePointer(
+      ignoring: !chrome,
+      child: AnimatedOpacity(
+        opacity: chrome ? 1 : 0,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+        child: child,
+      ),
+    );
+    const b = 46.0;
     final buttons = <Widget>[
       Semantics(
         button: true,
         label: 'Flip camera',
-        child: VCircleButton(icon: VIcon.swapCamera, size: b, onTap: onFlip),
+        child: _Soft(icon: VIcon.swapCamera, size: b, onTap: onFlip),
       ),
       Semantics(
         button: true,
         label: muted ? 'Unmute' : 'Mute',
-        child: VCircleButton(
-          icon: VIcon.micOff,
-          size: b,
-          filled: muted,
-          onTap: onMute,
-        ),
+        child: _Soft(icon: VIcon.micOff, size: b, on: muted, onTap: onMute),
       ),
       Semantics(
         button: true,
         label: outputLabel,
-        child: VCircleButton(icon: output, size: b, onTap: onOutput),
+        child: _Soft(icon: output, size: b, onTap: onOutput),
       ),
       Semantics(
         button: true,
         label: cameraOff ? 'Camera on' : 'Camera off',
-        child: VCircleButton(
+        child: _Soft(
           icon: VIcon.video,
           size: b,
-          filled: cameraOff,
+          on: cameraOff,
           onTap: onCamera,
         ),
       ),
@@ -1191,55 +1284,86 @@ class _VideoCall extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            remote ??
-                const ArtBox(
-                  art: 0,
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                ),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onToggle,
+              child:
+                  remote ??
+                  const ArtBox(
+                    art: 0,
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                  ),
+            ),
             Positioned(
               left: 0,
               right: 0,
               top: 0,
               height: top + 110,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      VColors.black.withValues(alpha: 0.55),
-                      VColors.transparent,
-                    ],
+              child: shown(
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        VColors.black.withValues(alpha: 0.55),
+                        VColors.transparent,
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
             Positioned(
-              left: 16,
+              left: 14,
               top: top + 12,
-              child: Row(
-                children: [
-                  if (onShrink case final shrink?) ...[
-                    Semantics(
-                      button: true,
-                      label: 'Minimize call',
-                      child: VCircleButton(
-                        icon: VIcon.shrink,
-                        size: 40,
-                        onTap: shrink,
-                      ),
+              child: shown(
+                VClearGlass(
+                  radius: 999,
+                  tint: VColors.black.withValues(alpha: 0.3),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      onShrink == null ? 16 : 5,
+                      5,
+                      18,
+                      5,
                     ),
-                    const SizedBox(width: 10),
-                  ],
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(partner.name, style: VText.inter(17, weight: 600)),
-                      Text(mss(length), style: VText.doto(14)),
-                    ],
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (onShrink case final shrink?) ...[
+                          Semantics(
+                            button: true,
+                            label: 'Minimize call',
+                            child: _Soft(
+                              icon: VIcon.shrink,
+                              size: 38,
+                              onTap: shrink,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                        ],
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              partner.name,
+                              style: VText.doto(17, weight: 700, height: 1.1),
+                            ),
+                            Text(
+                              mss(length),
+                              style: VText.doto(13).copyWith(
+                                color: VColors.white.withValues(alpha: 0.75),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ],
+                ),
               ),
             ),
             Positioned(
@@ -1247,10 +1371,19 @@ class _VideoCall extends StatelessWidget {
               top: top + 12,
               width: wide ? 150 : 104,
               height: wide ? 104 : 150,
-              child: VOutlined(
-                radius: 20,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: VColors.black.withValues(alpha: 0.25),
+                      blurRadius: 24,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(19),
+                  borderRadius: BorderRadius.circular(20),
                   child: cameraOff
                       ? const ColoredBox(
                           color: VColors.black,
@@ -1267,17 +1400,23 @@ class _VideoCall extends StatelessWidget {
               right: wide ? 14 + pad.right : 14,
               top: wide ? 16 : null,
               bottom: wide ? 16 : bottom + 30,
-              width: wide ? 84 : null,
-              child: VGlass(
-                radius: 42,
-                tint: VColors.black.withValues(alpha: 0.45),
-                blur: 18,
-                child: SizedBox(
-                  height: wide ? null : 84,
-                  child: Flex(
-                    direction: wide ? Axis.vertical : Axis.horizontal,
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: buttons,
+              width: wide ? 76 : null,
+              child: shown(
+                VClearGlass(
+                  radius: 42,
+                  tint: VColors.black.withValues(alpha: 0.35),
+                  child: SizedBox(
+                    height: wide ? null : 76,
+                    child: Padding(
+                      padding: wide
+                          ? const EdgeInsets.symmetric(vertical: 10)
+                          : const EdgeInsets.symmetric(horizontal: 12),
+                      child: Flex(
+                        direction: wide ? Axis.vertical : Axis.horizontal,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: buttons,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -1536,9 +1675,8 @@ class _IslandState extends State<_Island> {
 
   Widget _voice(BuildContext context) {
     final length = widget.length;
-    return VGlass(
+    return VClearGlass(
       radius: 30,
-      tint: VPalette.of(context).glassSheet,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
         child: Row(

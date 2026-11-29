@@ -504,8 +504,9 @@ class _Fav extends StatelessWidget {
   );
 }
 
-/// A card in the middle of the screen over a dim: [title] and [child],
-/// popping in; a tap outside (or its ×) closes it.
+/// A card in the middle of the screen in the chat's clean glass, over a
+/// light dim: [title] in dots and [child], popping in; a tap outside (or
+/// its ×) closes it.
 Future<void> _popup(
   BuildContext context, {
   required String title,
@@ -514,7 +515,7 @@ Future<void> _popup(
   PageRouteBuilder<void>(
     opaque: false,
     barrierDismissible: true,
-    barrierColor: VPalette.of(context).popupScrim,
+    barrierColor: VPalette.of(context).popupScrim.withValues(alpha: 0.6),
     transitionDuration: const Duration(milliseconds: 220),
     reverseTransitionDuration: const Duration(milliseconds: 160),
     pageBuilder: (context, _, _) => VQuiet(
@@ -523,11 +524,9 @@ Future<void> _popup(
           padding: const EdgeInsets.symmetric(horizontal: 24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
-            child: VGlass(
-              radius: 26,
-              tint: VPalette.of(context).glassSheet,
+            child: VClearGlass(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+                padding: const EdgeInsets.fromLTRB(22, 20, 18, 16),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,

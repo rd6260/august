@@ -21,7 +21,7 @@ import '../common/video_frame.dart';
 import '../common/parts.dart';
 import '../common/rotation.dart';
 import '../common/toast.dart';
-import '../doodles/doodles_page.dart' show showConfirm;
+import '../common/glass_dialog.dart';
 
 /// One item the viewer can show, with who sent it and when.
 class ViewerItem {
@@ -290,7 +290,7 @@ class _MediaViewerState extends State<MediaViewer> {
   }
 
   Future<void> _delete(ViewerItem item) async {
-    final yes = await showConfirm(
+    final yes = await showGlassConfirm(
       context,
       title: item.video ? 'Delete video?' : 'Delete photo?',
       body:

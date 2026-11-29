@@ -26,7 +26,7 @@ import '../common/video_frame.dart';
 import '../media/media_viewer.dart';
 import '../common/drop_menu.dart';
 import '../common/toast.dart';
-import '../doodles/doodles_page.dart' show showConfirm;
+import '../common/glass_dialog.dart';
 import 'stats_page.dart';
 
 /// Every photo and video in the chat, newest first.
@@ -253,7 +253,7 @@ class _AllMediaPageState extends ConsumerState<AllMediaPage> {
         setState(() => _picked = null);
       case 'delete':
         final n = items.length;
-        final yes = await showConfirm(
+        final yes = await showGlassConfirm(
           context,
           title: n == 1 ? 'Delete 1 item?' : 'Delete $n items?',
           body:
