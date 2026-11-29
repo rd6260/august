@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -17,6 +19,7 @@ import '../../data/providers.dart';
 import '../chat/reminder.dart';
 import '../common/art.dart';
 import '../common/overlay.dart';
+import '../common/skeleton.dart';
 import '../common/video_frame.dart';
 import '../media/media_viewer.dart';
 
@@ -283,42 +286,94 @@ class _Thumb extends StatelessWidget {
   Widget build(BuildContext context) {
     final media = item.media;
     final length = media.duration;
+    final path = media.path;
     const radius = BorderRadius.all(Radius.circular(10));
+    // Not on the phone: waiting in the cloud (still), or on its way (the
+    // sheen). On the phone: the picture fades in over the skeleton once
+    // it's decoded, at the tile's size.
+    final paused = path == null && media.transfer == Transfer.cloud;
+    final ink = VInk.of(context);
     return Semantics(
       button: true,
       label: '${length == null ? 'Photo' : 'Video'} from ${item.from}',
       child: GestureDetector(
         onTap: onTap,
-        child: ArtBox(
-          art: media.art,
-          // A video's file isn't a picture: its first frame stands in.
-          path: length == null ? media.path : null,
-          radius: radius,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (length != null && media.path != null)
-                ClipRRect(borderRadius: radius, child: VideoFrame(media.path!)),
-              if (length != null)
-                Positioned(
-                  left: 6,
-                  bottom: 5,
-                  child: OnMedia(
-                    child: Row(
-                      children: [
-                        const VIconView(
-                          VIcon.play,
-                          size: 11,
-                          color: VColors.white,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final px = (box.maxWidth * MediaQuery.devicePixelRatioOf(context))
+                .ceil();
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                Skeleton(
+                  radius: radius,
+                  loads: !paused,
+                  child: path != null
+                      ? null
+                      : Center(
+                          child: VIconView(
+                            paused
+                                ? VIcon.download
+                                : length == null
+                                ? VIcon.image
+                                : VIcon.video,
+                            size: 20,
+                            color: ink.withValues(alpha: 0.3),
+                          ),
                         ),
-                        const SizedBox(width: 3),
-                        Text(_length(length), style: VText.chip),
-                      ],
-                    ),
-                  ),
                 ),
-            ],
-          ),
+                if (path != null)
+                  ClipRRect(
+                    borderRadius: radius,
+                    child: length == null
+                        ? Image(
+                            image: ResizeImage(
+                              FileImage(File(path)),
+                              width: px,
+                            ),
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                            frameBuilder: (context, img, frame, sync) => sync
+                                ? img
+                                : AnimatedOpacity(
+                                    opacity: frame == null ? 0 : 1,
+                                    duration: const Duration(milliseconds: 220),
+                                    curve: Curves.easeOut,
+                                    child: img,
+                                  ),
+                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                          )
+                        // A video's file isn't a picture: its first frame.
+                        : VideoFrame(path),
+                  ),
+                if (length != null)
+                  Positioned(
+                    left: 6,
+                    bottom: 5,
+                    child: path == null
+                        ? Text(
+                            _length(length),
+                            style: VText.chip.copyWith(
+                              color: ink.withValues(alpha: 0.55),
+                            ),
+                          )
+                        : OnMedia(
+                            child: Row(
+                              children: [
+                                const VIconView(
+                                  VIcon.play,
+                                  size: 11,
+                                  color: VColors.white,
+                                ),
+                                const SizedBox(width: 3),
+                                Text(_length(length), style: VText.chip),
+                              ],
+                            ),
+                          ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
