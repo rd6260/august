@@ -196,7 +196,33 @@ class SearchPill extends StatelessWidget {
   }
 }
 
-/// S1: your stickers, by pack.
+/// One run of stickers on the sticker page, under its heading, with its
+/// tab in the row above.
+class _Section {
+  const _Section({
+    required this.title,
+    required this.tabLabel,
+    required this.tab,
+    required this.stickers,
+    required this.empty,
+    this.recent = false,
+  });
+
+  final String title;
+  final String tabLabel;
+  final Widget tab;
+  final List<Sticker> stickers;
+
+  /// Said in one line when there are none.
+  final String empty;
+
+  /// Recent: its menu offers to take one out.
+  final bool recent;
+}
+
+/// S1: your stickers on one page: Recent, Favourites, Ours (every sticker
+/// in the chat), then your other packs, each under its heading. The tab
+/// row jumps to a section, and follows the one you've scrolled to.
 class _Stickers extends ConsumerStatefulWidget {
   const _Stickers();
 
@@ -206,22 +232,72 @@ class _Stickers extends ConsumerStatefulWidget {
 
 class _StickersState extends ConsumerState<_Stickers> {
   final _search = TextEditingController();
+  final _scroll = ScrollController();
 
-  /// null = favourites, '' = recent, else a pack id.
-  /// Favourites (null) when there are any, else Recent (''), so a new
-  /// library never opens on an empty page.
   /// The WhatsApp tab is showing.
   var _whatsApp = false;
 
-  late String? _pack =
-      ref.read(stickersProvider).any((p) => p.stickers.any((s) => s.favourite))
-      ? null
-      : '';
+  /// The section scrolled to, by index.
+  var _at = 0;
+
+  /// Where each section starts, from the last layout.
+  var _starts = <double>[];
+
+  /// A tapped tab's scroll is running: the tab stays as tapped.
+  var _jumping = false;
+
+  static const _head = 44.0;
+  static const _emptyLine = 40.0;
+  static const _gap = 20.0;
+  static const _spacing = 12.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_follow);
+  }
 
   @override
   void dispose() {
     _search.dispose();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  /// Lights the tab of the section at the top of the page.
+  void _follow() {
+    if (_jumping || _starts.isEmpty) return;
+    final o = _scroll.offset + 1;
+    var at = 0;
+    for (var i = 0; i < _starts.length; i++) {
+      if (_starts[i] <= o) at = i;
+    }
+    if (at != _at) setState(() => _at = at);
+  }
+
+  Future<void> _go(int i) async {
+    final back = _whatsApp;
+    setState(() {
+      _whatsApp = false;
+      _at = i;
+    });
+    if (back) await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || !_scroll.hasClients || i >= _starts.length) return;
+    final to = _starts[i].clamp(0.0, _scroll.position.maxScrollExtent);
+    if (back) {
+      _scroll.jumpTo(to);
+      return;
+    }
+    _jumping = true;
+    try {
+      await _scroll.animateTo(
+        to,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+      );
+    } finally {
+      _jumping = false;
+    }
   }
 
   /// Sends [s], and puts it first in Recent.
@@ -235,8 +311,7 @@ class _StickersState extends ConsumerState<_Stickers> {
     if (made != null && mounted) _send(made);
   }
 
-  Future<void> _hold(Sticker s) async {
-    final recent = !_whatsApp && _pack == '';
+  Future<void> _hold(Sticker s, {bool recent = false}) async {
     final pick = await showStickerMenu(
       context,
       s,
@@ -255,46 +330,80 @@ class _StickersState extends ConsumerState<_Stickers> {
     return 'From ${ref.read(pairingProvider).partner.name}';
   }
 
+  /// Every sticker sent in the chat, by either of you, newest first, then
+  /// any made here and not sent yet.
+  List<Sticker> _ours(List<StickerPack> packs) {
+    final seen = <String>{};
+    final out = <Sticker>[];
+    for (final m in ref.watch(messagesProvider).reversed) {
+      if (m.body case StickerBody(:final sticker)) {
+        if (seen.add(sticker.id)) out.add(sticker);
+      }
+    }
+    for (final p in packs.where((p) => p.id == 'ours')) {
+      for (final s in p.stickers) {
+        if (seen.add(s.id)) out.add(s);
+      }
+    }
+    return out;
+  }
+
+  List<_Section> _sections() {
+    final packs = ref.watch(stickersProvider);
+    Widget packTab(StickerPack p, List<Sticker> stickers) => stickers.isEmpty
+        ? Text(
+            p.name.isEmpty ? '?' : p.name.characters.first.toUpperCase(),
+            style: VText.inter(15, weight: 600),
+          )
+        : StickerView(stickers.first, size: 26, border: 2, shadow: false);
+    final ours = _ours(packs);
+    return [
+      _Section(
+        title: 'Recent',
+        tabLabel: 'Recent',
+        tab: const VIconView(VIcon.pending, size: 20),
+        stickers: ref.watch(recentStickersProvider),
+        empty: 'Stickers you send show up here',
+        recent: true,
+      ),
+      _Section(
+        title: 'Favourites',
+        tabLabel: 'Favourites',
+        tab: const VIconView(VIcon.star, size: 20),
+        stickers: [
+          for (final p in packs)
+            for (final s in p.stickers)
+              if (s.favourite) s,
+        ],
+        empty: 'Long-press any sticker to add it here',
+      ),
+      // "Saved" holds favourites from elsewhere: they show in Favourites,
+      // not as a pack of their own.
+      for (final p in packs.where((p) => p.id != 'saved'))
+        if (p.id == 'ours')
+          _Section(
+            title: p.name,
+            tabLabel: 'Pack: ${p.name}',
+            tab: packTab(p, ours),
+            stickers: ours,
+            empty: 'Every sticker in the chat shows up here',
+          )
+        else
+          _Section(
+            title: p.name,
+            tabLabel: 'Pack: ${p.name}',
+            tab: packTab(p, p.stickers),
+            stickers: p.stickers,
+            empty: 'No stickers yet',
+          ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final ink = VInk.of(context);
-    final packs = ref.watch(stickersProvider);
-    final all = [for (final p in packs) ...p.stickers];
-    final List<Sticker> shown;
-    final String label;
-    final (String, String) empty;
-    if (_whatsApp) {
-      shown = const [];
-      label = 'From WhatsApp';
-      empty = ('', '');
-    } else if (_pack == null) {
-      shown = all.where((s) => s.favourite).toList();
-      label = 'Favourites';
-      empty = (
-        'No favourites yet',
-        'Long-press any sticker, here, in Recent, WhatsApp or the chat, '
-            'and add it to favourites.',
-      );
-    } else if (_pack!.isEmpty) {
-      shown = ref.watch(recentStickersProvider);
-      label = 'Recent';
-      empty = (
-        'Nothing sent yet',
-        'Stickers you send show up here, WhatsApp ones too.',
-      );
-    } else {
-      final p = packs.firstWhere(
-        (p) => p.id == _pack,
-        orElse: () => packs.first,
-      );
-      shown = p.stickers;
-      label = p.name;
-      empty = ('No stickers yet', 'Make one from a photo or a doodle with +.');
-    }
-    void pick(String? pack) => setState(() {
-      _whatsApp = false;
-      _pack = pack;
-    });
+    final sections = _sections();
+    final at = _at.clamp(0, sections.length - 1);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -312,38 +421,12 @@ class _StickersState extends ConsumerState<_Stickers> {
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   children: [
-                    _PackTab(
-                      selected: !_whatsApp && _pack == '',
-                      label: 'Recent',
-                      onTap: () => pick(''),
-                      child: const VIconView(VIcon.pending, size: 20),
-                    ),
-                    _PackTab(
-                      selected: !_whatsApp && _pack == null,
-                      label: 'Favourites',
-                      onTap: () => pick(null),
-                      child: const VIconView(VIcon.star, size: 20),
-                    ),
-                    // "Saved" holds favourites from elsewhere: they show in
-                    // Favourites, not as a pack of their own.
-                    for (final p in packs.where((p) => p.id != 'saved'))
+                    for (final (i, sec) in sections.indexed)
                       _PackTab(
-                        selected: !_whatsApp && _pack == p.id,
-                        label: 'Pack: ${p.name}',
-                        onTap: () => pick(p.id),
-                        child: p.stickers.isEmpty
-                            ? Text(
-                                p.name.isEmpty
-                                    ? '?'
-                                    : p.name.characters.first.toUpperCase(),
-                                style: VText.inter(15, weight: 600),
-                              )
-                            : StickerView(
-                                p.stickers.first,
-                                size: 26,
-                                border: 2,
-                                shadow: false,
-                              ),
+                        selected: !_whatsApp && at == i,
+                        label: sec.tabLabel,
+                        onTap: () => _go(i),
+                        child: sec.tab,
                       ),
                     _PackTab(
                       selected: false,
@@ -385,53 +468,15 @@ class _StickersState extends ConsumerState<_Stickers> {
             ],
           ),
         ),
-        const SizedBox(height: 16),
-        Padding(
-          padding: const EdgeInsets.only(left: 4),
-          child: Text(
-            label.toUpperCase(),
-            style: VText.eyebrow.copyWith(color: ink.withValues(alpha: 0.55)),
-          ),
-        ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 6),
         Expanded(
           child: _whatsApp
-              ? _WhatsApp(onSend: _send)
-              : shown.isEmpty
-              ? Align(
-                  alignment: Alignment.topCenter,
-                  child: EmptyCard(
-                    quiet: true,
-                    title: empty.$1,
-                    body: empty.$2,
-                  ),
+              ? Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: _WhatsApp(onSend: _send),
                 )
-              : GridView.count(
-                  crossAxisCount: 4,
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  padding: const EdgeInsets.only(bottom: 30),
-                  children: [
-                    for (final (i, s) in shown.indexed)
-                      Semantics(
-                        button: true,
-                        label: 'Sticker',
-                        child: GestureDetector(
-                          onLongPress: () => _hold(s),
-                          child: VTappable(
-                            onTap: () => _send(s),
-                            child: Center(
-                              child: StickerView(
-                                s,
-                                size: 70,
-                                tilt: ((i * 17) % 14) - 7.0,
-                                border: 3,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
+              : LayoutBuilder(
+                  builder: (context, box) => _page(sections, box, ink),
                 ),
         ),
         Padding(
@@ -447,6 +492,102 @@ class _StickersState extends ConsumerState<_Stickers> {
             textAlign: TextAlign.center,
           ),
         ),
+      ],
+    );
+  }
+
+  /// The sections one after another. Every height is known up front (a
+  /// heading, then square cells four to a row, or a line when empty), so
+  /// the tabs know where each one starts without building it.
+  Widget _page(List<_Section> sections, BoxConstraints box, Color ink) {
+    final cell = (box.maxWidth - 3 * _spacing) / 4;
+    double body(_Section s) {
+      if (s.stickers.isEmpty) return _emptyLine;
+      final rows = (s.stickers.length + 3) ~/ 4;
+      return rows * cell + (rows - 1) * _spacing;
+    }
+
+    final starts = <double>[];
+    var y = 0.0;
+    for (final s in sections) {
+      starts.add(y);
+      y += _head + body(s) + _gap;
+    }
+    _starts = starts;
+    // Room under the last section, so it too can scroll to the top.
+    final last = sections.isEmpty ? 0.0 : _head + body(sections.last) + _gap;
+    final room = (box.maxHeight - last).clamp(30.0, double.infinity);
+    return CustomScrollView(
+      controller: _scroll,
+      slivers: [
+        for (final s in sections) ...[
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: _head,
+              child: Align(
+                alignment: Alignment.bottomLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 4, bottom: 10),
+                  child: Text(
+                    s.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: VText.doto(
+                      18,
+                      weight: 700,
+                    ).copyWith(color: ink.withValues(alpha: 0.7)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (s.stickers.isEmpty)
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: _emptyLine,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 4),
+                  child: Text(
+                    s.empty,
+                    style: VText.secondary.copyWith(
+                      color: ink.withValues(alpha: 0.5),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          else
+            SliverGrid(
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 4,
+                mainAxisSpacing: _spacing,
+                crossAxisSpacing: _spacing,
+              ),
+              delegate: SliverChildBuilderDelegate((context, i) {
+                final st = s.stickers[i];
+                return Semantics(
+                  button: true,
+                  label: 'Sticker',
+                  child: GestureDetector(
+                    onLongPress: () => _hold(st, recent: s.recent),
+                    child: VTappable(
+                      onTap: () => _send(st),
+                      child: Center(
+                        child: StickerView(
+                          st,
+                          size: 70,
+                          tilt: ((i * 17) % 14) - 7.0,
+                          border: 3,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }, childCount: s.stickers.length),
+            ),
+          const SliverToBoxAdapter(child: SizedBox(height: _gap)),
+        ],
+        SliverToBoxAdapter(child: SizedBox(height: room)),
       ],
     );
   }
