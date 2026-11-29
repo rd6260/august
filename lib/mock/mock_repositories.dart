@@ -162,8 +162,40 @@ class MockChatRepository implements ChatRepository {
   @override
   void store(List<Message> messages) {}
 
+  /// Downloads under way here, and how far each has got (kept when
+  /// cancelled, so the next one carries on).
+  final _downloads = <String, Timer>{};
+  final _got = <String, double>{};
+
+  @override
+  void download(String messageId, String mediaId) {
+    final id = '$messageId/$mediaId';
+    if (_downloads.containsKey(id)) return;
+    // A tenth every 150 ms, from where it stopped.
+    _downloads[id] = Timer.periodic(const Duration(milliseconds: 150), (t) {
+      final p = ((_got[id] ?? 0) + 0.1).clamp(0.0, 1.0);
+      _got[id] = p;
+      if (_events.isClosed) return t.cancel();
+      _events.add(DownloadProgress(messageId, mediaId, p));
+      if (p >= 1) {
+        t.cancel();
+        _downloads.remove(id);
+      }
+    });
+  }
+
+  @override
+  void cancelDownload(String messageId, String mediaId) {
+    final id = '$messageId/$mediaId';
+    // The chat already shows it paused, as far as it got.
+    _downloads.remove(id)?.cancel();
+  }
+
   @override
   void dispose() {
+    for (final t in _downloads.values) {
+      t.cancel();
+    }
     for (final t in _timers) {
       t.cancel();
     }

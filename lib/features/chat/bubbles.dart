@@ -17,6 +17,7 @@ import '../../core/widgets/v_surface.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart'
     show
+        MessagesNotifier,
         Playback,
         playbackProvider,
         liveMomentProvider,
@@ -774,6 +775,7 @@ class _Photos extends StatelessWidget {
           height: w / first.aspect,
           child: _MediaTile(
             first,
+            messageId: m.id,
             partner: partner,
             radius: BorderRadius.circular(16),
             child: first.transfer == Transfer.done
@@ -804,6 +806,7 @@ class _Photos extends StatelessWidget {
                   height: 110,
                   child: _MediaTile(
                     shown[i],
+                    messageId: m.id,
                     partner: partner,
                     radius: BorderRadius.circular(i == 0 || i == 1 ? 14 : 4),
                     child: i == 3 && photos.length > 4
@@ -860,12 +863,14 @@ class _Photos extends StatelessWidget {
 class _MediaTile extends StatelessWidget {
   const _MediaTile(
     this.media, {
+    required this.messageId,
     required this.partner,
     required this.radius,
     this.child,
   });
 
   final Media media;
+  final String messageId;
   final String partner;
   final BorderRadius radius;
   final Widget? child;
@@ -893,22 +898,20 @@ class _MediaTile extends StatelessWidget {
         ),
       );
     }
-    final mb = (media.bytes / 1e6).toStringAsFixed(1);
-    final got = (media.bytes * media.progress / 1e6).toStringAsFixed(1);
     final Widget? state = switch (media.transfer) {
-      Transfer.direct => _progress(media.progress, "from $partner's phone"),
-      Transfer.cloudDownloading => _progress(
+      Transfer.direct => _Receiving(
         media.progress,
-        'From the cloud · $got of $mb MB',
+        label: "From $partner's phone",
+      ),
+      Transfer.cloudDownloading => _Receiving(
+        media.progress,
+        label: _fromCloud(media),
+        onCancel: () => _chat(context).cancelDownload(messageId, media.id),
       ),
       Transfer.uploading => _Sending(media),
-      Transfer.cloud => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const VIconView(VIcon.download, size: 24),
-          const SizedBox(height: 6),
-          Text('$mb MB · cloud', style: VText.inter(11, weight: 500)),
-        ],
+      Transfer.cloud => _Paused(
+        media,
+        onTap: () => _chat(context).download(messageId, media.id),
       ),
       _ => null,
     };
@@ -927,15 +930,147 @@ class _MediaTile extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _progress(double p, String label) => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      VRing(value: p, size: 44, strokeWidth: 4, color: VColors.white),
-      const SizedBox(height: 6),
-      Text(label, style: VText.inter(11, weight: 500)),
-    ],
-  );
+/// The chat, for starting and stopping downloads from a bubble.
+MessagesNotifier _chat(BuildContext context) => ProviderScope.containerOf(
+  context,
+  listen: false,
+).read(messagesProvider.notifier);
+
+/// Their photo or video waiting in the cloud: never fetched, cancelled,
+/// or broken off. A tap brings it down, carrying on from what came.
+class _Paused extends StatelessWidget {
+  const _Paused(this.media, {required this.onTap, this.size = 44});
+
+  final Media media;
+  final VoidCallback onTap;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final mb = (media.bytes / 1e6).toStringAsFixed(1);
+    final p = media.progress;
+    final label = p > 0
+        ? '${(media.bytes * p / 1e6).toStringAsFixed(1)} of $mb MB'
+        : '$mb MB';
+    return Semantics(
+      container: true,
+      button: true,
+      label: p > 0 ? 'Carry on downloading' : 'Download',
+      child: VTappable(
+        onTap: onTap,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: size,
+              height: size,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: VColors.black.withValues(alpha: 0.35),
+              ),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  // What came before, still kept.
+                  if (p > 0)
+                    VRing(
+                      value: p,
+                      size: size,
+                      strokeWidth: 4,
+                      color: VColors.white,
+                    ),
+                  const VIconView(
+                    VIcon.download,
+                    size: 20,
+                    color: VColors.white,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(label, style: VText.inter(11, weight: 500)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "From the cloud · 1.2 of 2.4 MB" (just the size until bytes come).
+String _fromCloud(Media m) {
+  final mb = (m.bytes / 1e6).toStringAsFixed(1);
+  if (m.progress <= 0) return 'From the cloud · $mb MB';
+  final got = (m.bytes * m.progress / 1e6).toStringAsFixed(1);
+  return 'From the cloud · $got of $mb MB';
+}
+
+/// Their photo or video coming down: a ring that spins until the first
+/// bytes arrive, then fills with them, eased so chunky steps glide.
+class _Receiving extends StatelessWidget {
+  const _Receiving(this.progress, {this.label, this.size = 44, this.onCancel});
+
+  final double progress;
+  final String? label;
+  final double size;
+
+  /// The × in the ring: stops it, keeping what came.
+  final VoidCallback? onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final ring = progress <= 0
+        ? VInkScope(
+            ink: VColors.white,
+            child: VSpinner(size: size, strokeWidth: 4),
+          )
+        : TweenAnimationBuilder<double>(
+            tween: Tween(end: progress),
+            duration: const Duration(milliseconds: 250),
+            builder: (context, p, _) => VRing(
+              value: p,
+              size: size,
+              strokeWidth: 4,
+              color: VColors.white,
+            ),
+          );
+    final cancel = onCancel;
+    return Semantics(
+      label: 'Downloading, ${(progress * 100).round()} percent',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (cancel == null)
+            ring
+          else
+            Semantics(
+              container: true,
+              button: true,
+              label: 'Cancel download',
+              child: VTappable(
+                onTap: cancel,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    ring,
+                    const VIconView(
+                      VIcon.close,
+                      size: 18,
+                      color: VColors.white,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (label case final l?) ...[
+            const SizedBox(height: 6),
+            Text(l, style: VText.inter(11, weight: 500)),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 /// Your photo or video going up to the cloud: a ring that fills as it
@@ -996,6 +1131,23 @@ class _Video extends StatelessWidget {
               Center(
                 child: video.transfer == Transfer.uploading
                     ? _Sending(video)
+                    : video.transfer == Transfer.cloudDownloading ||
+                          video.transfer == Transfer.direct
+                    ? _Receiving(
+                        video.progress,
+                        label: video.transfer == Transfer.cloudDownloading
+                            ? _fromCloud(video)
+                            : null,
+                        onCancel: video.transfer == Transfer.cloudDownloading
+                            ? () =>
+                                  _chat(context).cancelDownload(m.id, video.id)
+                            : null,
+                      )
+                    : video.transfer == Transfer.cloud
+                    ? _Paused(
+                        video,
+                        onTap: () => _chat(context).download(m.id, video.id),
+                      )
                     : Container(
                         width: 52,
                         height: 52,
@@ -1050,6 +1202,13 @@ class _RoundVideo extends StatefulWidget {
 }
 
 class _RoundVideoState extends State<_RoundVideo> {
+  /// Not on this phone yet: coming down from the cloud, or waiting there.
+  bool get _away =>
+      widget.video.path == null &&
+      (widget.video.transfer == Transfer.cloud ||
+          widget.video.transfer == Transfer.cloudDownloading ||
+          widget.video.transfer == Transfer.direct);
+
   /// How far through the video is, for the ring.
   final _progress = ValueNotifier<double>(0);
 
@@ -1100,6 +1259,24 @@ class _RoundVideoState extends State<_RoundVideo> {
                     builder: (context, p, _) =>
                         VRing(value: p, size: size + 8, strokeWidth: 4),
                   )
+                else if (video.path == null &&
+                    (video.transfer == Transfer.cloudDownloading ||
+                        video.transfer == Transfer.direct))
+                  _Receiving(
+                    video.progress,
+                    size: size + 8,
+                    onCancel: video.transfer == Transfer.cloudDownloading
+                        ? () =>
+                              _chat(context)
+                                  .cancelDownload(widget.m.id, video.id)
+                        : null,
+                  )
+                else if (video.path == null && video.transfer == Transfer.cloud)
+                  _Paused(
+                    video,
+                    size: 56,
+                    onTap: () => _chat(context).download(widget.m.id, video.id),
+                  )
                 else if (!playing)
                   VRing(value: 0, size: size + 8, strokeWidth: 4)
                 else if (video.path != null)
@@ -1123,7 +1300,8 @@ class _RoundVideoState extends State<_RoundVideo> {
                       style: VText.doto(22, weight: 900),
                     ),
                   )
-                else if (!playing)
+                // Coming down, or waiting to: its own control is there.
+                else if (!playing && !_away)
                   const OnMedia(
                     child: VIconView(
                       VIcon.mute,

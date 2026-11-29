@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -178,6 +179,7 @@ class AugustApi {
     }
   }
 
+  /// Downloads a sealed blob into memory (stickers, voice notes: small).
   Future<Uint8List> download(String key) async {
     final j = await _call(
       'GET',
@@ -186,6 +188,107 @@ class AugustApi {
     final res = await _raw(http.Request('GET', Uri.parse(j['url'] as String)));
     if (res.statusCode >= 300) throw NetError(res.statusCode, 'download');
     return res.bodyBytes;
+  }
+
+  /// Downloads a sealed blob into [file], carrying on from what's already
+  /// in it (a Range request; storage that ignores it sends the lot, and the
+  /// file starts over). [onProgress] hears the bytes in the file of the
+  /// [total] (0 when storage doesn't say). [stop] completing ends it early
+  /// with [DownloadStopped], the file kept as far as it got. No deadline
+  /// for the whole file: it gives up when nothing has come for [stall].
+  Future<void> downloadTo(
+    String key,
+    File file, {
+    void Function(int got, int total)? onProgress,
+    Future<void>? stop,
+    Duration stall = const Duration(seconds: 30),
+  }) async {
+    var stopped = false;
+    unawaited(stop?.then((_) => stopped = true));
+    final j = await _call(
+      'GET',
+      '/v1/blobs?key=${Uri.encodeQueryComponent(key)}',
+    );
+    if (stopped) throw const DownloadStopped();
+    var have = file.existsSync() ? file.lengthSync() : 0;
+    final req = http.Request('GET', Uri.parse(j['url'] as String));
+    if (have > 0) req.headers['range'] = 'bytes=$have-';
+    final http.StreamedResponse res;
+    try {
+      res = await _http.send(req).timeout(stall);
+    } on Exception catch (e) {
+      throw NetError(0, '$e');
+    }
+    // Asked from past the end: it's all here already.
+    if (res.statusCode == 416 && have > 0) {
+      await res.stream.drain<void>();
+      onProgress?.call(have, have);
+      return;
+    }
+    if (res.statusCode >= 300) {
+      await res.stream.drain<void>();
+      throw NetError(res.statusCode, 'download');
+    }
+    // 206: the rest, after what we have. 200: all of it, from the start.
+    if (res.statusCode != 206) have = 0;
+    final total = res.contentLength == null ? 0 : have + res.contentLength!;
+    await file.parent.create(recursive: true);
+    final out = await file.open(
+      mode: have > 0 ? FileMode.append : FileMode.write,
+    );
+    var got = have;
+    final done = Completer<void>();
+    // The write in flight: the file closes only after it.
+    Future<void> writing = Future.value();
+    late final StreamSubscription<List<int>> sub;
+    // Writes go one at a time, in order: the stream waits on each.
+    sub = res.stream
+        .timeout(stall)
+        .listen(
+          (chunk) {
+            sub.pause();
+            writing = out
+                .writeFrom(chunk)
+                .then((_) {
+                  got += chunk.length;
+                  onProgress?.call(got, total);
+                  if (stopped) {
+                    unawaited(sub.cancel());
+                    if (!done.isCompleted) {
+                      done.completeError(const DownloadStopped());
+                    }
+                  } else {
+                    sub.resume();
+                  }
+                })
+                .catchError((Object e) {
+                  unawaited(sub.cancel());
+                  if (!done.isCompleted) done.completeError(NetError(0, '$e'));
+                });
+          },
+          onError: (Object e) {
+            unawaited(sub.cancel());
+            if (!done.isCompleted) done.completeError(NetError(0, '$e'));
+          },
+          onDone: () {
+            if (!done.isCompleted) done.complete();
+          },
+          cancelOnError: true,
+        );
+    // Stopped while waiting on the network: don't wait for the next chunk.
+    unawaited(
+      stop?.then((_) {
+        if (done.isCompleted) return;
+        unawaited(sub.cancel());
+        done.completeError(const DownloadStopped());
+      }),
+    );
+    try {
+      await done.future;
+    } finally {
+      await writing.catchError((Object _) {});
+      await out.close();
+    }
   }
 
   Future<void> deleteBlob(String key) =>
@@ -260,6 +363,11 @@ class AugustApi {
       throw NetError(0, '$e');
     }
   }
+}
+
+/// A download ended early on purpose ([AugustApi.downloadTo]'s stop).
+class DownloadStopped implements Exception {
+  const DownloadStopped();
 }
 
 /// A PUT of [bytes] that hands them over in chunks as the network takes

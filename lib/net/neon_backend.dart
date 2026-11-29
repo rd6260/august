@@ -473,7 +473,7 @@ class NeonChatRepository implements ChatRepository {
   }
 
   @override
-  List<Message> history() => b.store.messages;
+  List<Message> history() => _withDownloads(b.store.messages);
 
   @override
   Stream<ChatEvent> get events => _events.stream;
@@ -733,16 +733,179 @@ class NeonChatRepository implements ChatRepository {
       }());
     }
     for (final x in media) {
-      if (x.blob == null || x.blobKey == null) continue;
-      unawaited(() async {
-        try {
-          final path = await _download(x.blob!, x.blobKey!, x.id);
-          _emit(MediaReady(m.id, x.id, path));
-        } on Object {
-          // Left in storage: the next start tries again.
-        }
-      }());
+      _fetchOne(m.id, x);
     }
+  }
+
+  /// Downloads under way, by message and media id: completing one stops
+  /// that download.
+  final _stops = <String, Completer<void>>{};
+
+  /// Where a photo or video is kept while it comes down, so a cancelled
+  /// or broken download carries on from there. Cleared with the cache.
+  File _partial(String blob) => File(
+    '${b.dir.path}/partial/${blob.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_')}',
+  );
+
+  /// Beside a partial file: it was cancelled, so it waits for a tap rather
+  /// than carrying on by itself at the next start.
+  File _pausedMark(String blob) => File('${_partial(blob).path}.paused');
+
+  /// How much of [x] has come down so far, 0–1 (of its sealed size, about
+  /// its own).
+  double _partly(Media x) {
+    final f = _partial(x.blob!);
+    if (x.bytes <= 0 || !f.existsSync()) return 0;
+    return (f.lengthSync() / x.bytes).clamp(0.0, 0.99);
+  }
+
+  /// Brings photo or video [x] of message [messageId] down, from where it
+  /// got to before, telling the chat how far it is; stopped or failed, the
+  /// chat shows it paused with what came kept.
+  void _fetchOne(String messageId, Media x) {
+    final blob = x.blob;
+    final key = x.blobKey;
+    if (blob == null || key == null) return;
+    final id = '$messageId/${x.id}';
+    if (_stops.containsKey(id)) return;
+    final stop = Completer<void>();
+    _stops[id] = stop;
+    unawaited(() async {
+      final part = _partial(blob);
+      try {
+        final mark = _pausedMark(blob);
+        if (mark.existsSync()) mark.deleteSync();
+        await b.api.downloadTo(
+          blob,
+          part,
+          stop: stop.future,
+          onProgress: _reporter(
+            (p) => _emit(DownloadProgress(messageId, x.id, p)),
+          ),
+        );
+        final plain = await Channel.openBlob(await part.readAsBytes(), key);
+        await b.mediaDir.create(recursive: true);
+        final file = File('${b.mediaDir.path}/${x.id}');
+        await file.writeAsBytes(plain, flush: true);
+        await part.delete();
+        _emit(MediaReady(messageId, x.id, file.path));
+        try {
+          await b.api.deleteBlob(blob);
+        } on NetError {
+          // The month-old sweep gets it.
+        }
+      } on DownloadStopped {
+        // Cancelled: kept, and left for a tap.
+        try {
+          _pausedMark(blob).createSync(recursive: true);
+        } on Object {
+          // Then it carries on by itself next start: no harm.
+        }
+        _emit(DownloadPaused(messageId, x.id, _partly(x)));
+      } on Object {
+        // Offline, or storage said no: paused, for a tap to try again.
+        _emit(DownloadPaused(messageId, x.id, _partly(x)));
+      } finally {
+        _stops.remove(id);
+      }
+    }());
+  }
+
+  @override
+  void download(String messageId, String mediaId) {
+    final x = _mediaOf(messageId, mediaId);
+    if (x != null) _fetchOne(messageId, x);
+  }
+
+  @override
+  void cancelDownload(String messageId, String mediaId) {
+    final stop = _stops['$messageId/$mediaId'];
+    if (stop != null && !stop.isCompleted) stop.complete();
+  }
+
+  Media? _mediaOf(String messageId, String mediaId) {
+    for (final m in b.store.messages) {
+      if (m.id != messageId) continue;
+      final all = switch (m.body) {
+        PhotoBody(:final photos) => photos,
+        VideoBody(:final video) => [video],
+        RoundVideoBody(:final video) => [video],
+        _ => const <Media>[],
+      };
+      for (final x in all) {
+        if (x.id == mediaId) return x;
+      }
+    }
+    return null;
+  }
+
+  /// The conversation as kept, with their photos and videos that never
+  /// finished coming down: ones that were cancelled wait, paused, for a
+  /// tap; the rest (August closed mid-way) carry on by themselves.
+  List<Message> _withDownloads(List<Message> all) {
+    final resume = <(String, Media)>[];
+    Media state(String messageId, Media x) {
+      if (x.path != null || x.blob == null || x.blobKey == null) return x;
+      if (_pausedMark(x.blob!).existsSync()) {
+        return x.copyWith(transfer: Transfer.cloud, progress: _partly(x));
+      }
+      resume.add((messageId, x));
+      return x.copyWith(
+        transfer: Transfer.cloudDownloading,
+        progress: _partly(x),
+      );
+    }
+
+    final out = [
+      for (final m in all)
+        if (m.fromMe)
+          m
+        else
+          switch (m.body) {
+            PhotoBody(:final photos, :final caption) => m.copyWith(
+              body: PhotoBody([
+                for (final p in photos) state(m.id, p),
+              ], caption: caption),
+            ),
+            VideoBody(:final video) => m.copyWith(
+              body: VideoBody(state(m.id, video)),
+            ),
+            RoundVideoBody(:final video) => m.copyWith(
+              body: RoundVideoBody(state(m.id, video)),
+            ),
+            _ => m,
+          },
+    ];
+    // After the chat has them, so its progress lands on them.
+    if (resume.isNotEmpty) {
+      scheduleMicrotask(() {
+        for (final (id, x) in resume) {
+          _fetchOne(id, x);
+        }
+      });
+    }
+    return out;
+  }
+
+  /// Progress as the chat hears it: at most every 1 % and every 100 ms,
+  /// enough to look smooth without rebuilding the chat for every chunk.
+  /// Holds at 99 % until the file is opened and kept.
+  static void Function(int got, int total) _reporter(
+    void Function(double p) emit,
+  ) {
+    var shown = -1.0;
+    var at = DateTime(0);
+    return (got, total) {
+      if (total <= 0) return;
+      final p = (got / total).clamp(0.0, 0.99);
+      final now = DateTime.now();
+      if (p - shown < 0.01 || now.difference(at).inMilliseconds < 100) {
+        return;
+      }
+      shown = p;
+      at = now;
+      emit(p);
+    };
   }
 
   Future<String> _download(String blob, String key, String name) async {

@@ -85,6 +85,26 @@ class MediaReady extends ChatEvent {
   final String path;
 }
 
+/// Their photo or video [mediaId] in message [messageId] is coming down
+/// from storage: [progress] runs 0–1 (the file itself arrives as
+/// [MediaReady]).
+class DownloadProgress extends ChatEvent {
+  const DownloadProgress(this.messageId, this.mediaId, this.progress);
+  final String messageId;
+  final String mediaId;
+  final double progress;
+}
+
+/// Their photo or video [mediaId] in message [messageId] stopped coming
+/// down (cancelled, or it failed): [progress] of it is kept, and a tap
+/// carries on from there.
+class DownloadPaused extends ChatEvent {
+  const DownloadPaused(this.messageId, this.mediaId, this.progress);
+  final String messageId;
+  final String mediaId;
+  final double progress;
+}
+
 /// Your photo or video [mediaId] in message [messageId] is going up:
 /// [progress] runs 0–1, and 1 means it's in storage.
 class UploadProgress extends ChatEvent {
@@ -160,6 +180,13 @@ abstract interface class ChatRepository {
 
   /// The conversation changed; keep it on this phone.
   void store(List<Message> messages);
+
+  /// Brings their photo or video [mediaId] in [messageId] down, carrying
+  /// on from whatever of it came before.
+  void download(String messageId, String mediaId);
+
+  /// Stops it, keeping what has come so far.
+  void cancelDownload(String messageId, String mediaId);
 
   void dispose();
 }

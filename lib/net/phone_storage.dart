@@ -74,23 +74,28 @@ class PhoneStorage implements StorageRepository {
     return points * 12;
   }
 
+  /// Photos and videos part-way down (kept to carry on from): cache too.
+  Directory get _partial => Directory('${mediaDir.parent.path}/partial');
+
   @override
   int get cacheBytes {
     var n = PaintingBinding.instance.imageCache.currentSizeBytes;
-    try {
-      if (!cacheDir.existsSync()) return n;
-      for (final f
-          in cacheDir
-              .listSync(recursive: true, followLinks: false)
-              .whereType<File>()) {
-        try {
-          n += f.lengthSync();
-        } on FileSystemException {
-          // Gone or unreadable: not counted.
+    for (final dir in [cacheDir, _partial]) {
+      try {
+        if (!dir.existsSync()) continue;
+        for (final f
+            in dir
+                .listSync(recursive: true, followLinks: false)
+                .whereType<File>()) {
+          try {
+            n += f.lengthSync();
+          } on FileSystemException {
+            // Gone or unreadable: not counted.
+          }
         }
+      } on FileSystemException {
+        // A folder that can't be read: count what could be.
       }
-    } on FileSystemException {
-      // A folder that can't be read: count what could be.
     }
     return n;
   }
@@ -109,12 +114,14 @@ class PhoneStorage implements StorageRepository {
   @override
   Future<void> clearCache() async {
     PaintingBinding.instance.imageCache.clear();
-    if (!cacheDir.existsSync()) return;
-    for (final e in cacheDir.listSync()) {
-      try {
-        await e.delete(recursive: true);
-      } on FileSystemException {
-        // In use.
+    for (final dir in [cacheDir, _partial]) {
+      if (!dir.existsSync()) continue;
+      for (final e in dir.listSync()) {
+        try {
+          await e.delete(recursive: true);
+        } on FileSystemException {
+          // In use.
+        }
       }
     }
   }

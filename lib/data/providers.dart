@@ -413,6 +413,45 @@ class MessagesNotifier extends Notifier<List<Message>> {
             else
               m,
         ];
+      case DownloadProgress(:final messageId, :final mediaId, :final progress):
+        state = [
+          for (final m in state)
+            if (m.id == messageId)
+              _withMedia(
+                m,
+                mediaId,
+                // Already here (MediaReady came first), or cancelled while
+                // this was on its way: left as it is.
+                (x) => x.transfer != Transfer.cloudDownloading
+                    ? x
+                    : x.copyWith(
+                        // All of it, with no file to show (the mock).
+                        transfer: progress >= 1
+                            ? Transfer.done
+                            : Transfer.cloudDownloading,
+                        progress: progress.clamp(0.0, 1.0),
+                      ),
+              )
+            else
+              m,
+        ];
+      case DownloadPaused(:final messageId, :final mediaId, :final progress):
+        state = [
+          for (final m in state)
+            if (m.id == messageId)
+              _withMedia(
+                m,
+                mediaId,
+                (x) => x.transfer == Transfer.done
+                    ? x
+                    : x.copyWith(
+                        transfer: Transfer.cloud,
+                        progress: progress.clamp(0.0, 1.0),
+                      ),
+              )
+            else
+              m,
+        ];
       case DoodleChanged(:final op):
         ref.read(doodlesProvider.notifier).applyRemote(op);
       case PartnerChanged(:final name, :final photo):
@@ -559,6 +598,31 @@ class MessagesNotifier extends Notifier<List<Message>> {
     if (state.any((x) => x.id == m.id)) return;
     state = [...state, m];
   }
+
+  /// Brings their photo or video [mediaId] in [messageId] down, from
+  /// where it stopped.
+  void download(String messageId, String mediaId) {
+    _setTransfer(messageId, mediaId, Transfer.cloudDownloading);
+    ref.read(chatRepositoryProvider).download(messageId, mediaId);
+  }
+
+  /// Stops bringing it down; what came is kept for next time.
+  void cancelDownload(String messageId, String mediaId) {
+    _setTransfer(messageId, mediaId, Transfer.cloud);
+    ref.read(chatRepositoryProvider).cancelDownload(messageId, mediaId);
+  }
+
+  void _setTransfer(String messageId, String mediaId, Transfer t) => state = [
+    for (final m in state)
+      if (m.id == messageId)
+        _withMedia(
+          m,
+          mediaId,
+          (x) => x.transfer == Transfer.done ? x : x.copyWith(transfer: t),
+        )
+      else
+        m,
+  ];
 
   void retry(String id) {
     final m = state.firstWhere((m) => m.id == id);
