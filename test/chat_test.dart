@@ -163,15 +163,17 @@ void main() {
     await settle(tester);
     expect(c.read(messagesProvider).last.body, isA<MomentBody>());
     // Shruti pokes back: nothing covers the chat. Hers comes in as a
-    // message, live with the reply and Close, and her emoji fly up through
-    // the chat. (Yours is in the chat the same way, without the buttons.)
+    // message, live with the reply (no Close), and her emoji fly up
+    // through the chat. (Yours is in the chat the same way, without it.)
     await settle(tester, 900);
     expect(find.text('POKE'), findsNWidgets(2));
     expect(find.text('Poke back'), findsOneWidget);
     expect(find.byType(MomentFlight), findsOneWidget);
-    // Close folds the buttons away; the moment stays.
-    await tester.tap(find.text('Close'));
-    await settle(tester);
+    expect(find.text('Close'), findsNothing);
+    // Its 10 s over, the reply folds away by itself; the moment stays.
+    for (var i = 0; i < 22; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
     expect(find.text('Poke back'), findsNothing);
     expect(find.textContaining('Shruti poked you'), findsWidgets);
     expect(find.text('POKE'), findsNWidgets(2));

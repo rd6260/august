@@ -5,6 +5,7 @@ import 'package:august/data/models.dart';
 import 'package:august/data/providers.dart';
 import 'package:august/data/repositories.dart';
 import 'package:august/data/session.dart';
+import 'package:august/features/moments/moment_copy.dart';
 import 'package:august/mock/mock_data.dart';
 import 'package:august/mock/mock_repositories.dart';
 
@@ -96,6 +97,14 @@ void main() {
       expect(cd.send(VMoment.kiss), isTrue);
       await Future<void>.delayed(const Duration(milliseconds: 40));
       expect(c.read(incomingMomentProvider), isNotNull);
+    });
+
+    test('the reply: the same back, but a hug for a broken heart and a '
+        'kiss for an angry poke', () {
+      expect(VMoment.poke.reply, VMoment.poke);
+      expect(VMoment.brokenHeart.reply, VMoment.hug);
+      expect(VMoment.angryPoke.reply, VMoment.kiss);
+      expect(VMoment.angryPoke.back, 'Send a kiss');
     });
   });
 

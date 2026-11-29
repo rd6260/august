@@ -1704,8 +1704,8 @@ class _StickerMessage extends StatelessWidget {
 /// shaped like their bubbles and filled with the moment's colour, its
 /// emoji, the word, and "Shruti sent a hug · 17:42".
 /// One of theirs that's just arrived is live for a few seconds (see
-/// [liveMomentProvider]): its emoji beats, and it carries the reply and
-/// Close, which fold away when it's done. It sits in the conversation like
+/// [liveMomentProvider]): its emoji beats, and it carries the reply,
+/// which folds away when it's done. It sits in the conversation like
 /// any message, so nothing is interrupted.
 class _MomentRow extends ConsumerWidget {
   const _MomentRow(this.m, this.partner);
@@ -1731,7 +1731,7 @@ class _MomentCard extends ConsumerStatefulWidget {
   final Message m;
   final String partner;
 
-  /// Just arrived: beating, with the reply and Close.
+  /// Just arrived: beating, with the reply.
   final bool live;
 
   @override
@@ -1871,8 +1871,19 @@ class _MomentCardState extends ConsumerState<_MomentCard>
                                   ),
                                 ),
                                 const SizedBox(height: 3),
-                                Text(
-                                  '$says · ${hhmm(widget.m.at)}',
+                                // Who and what in Inter, the time in
+                                // the dot-matrix face like every
+                                // message's.
+                                Text.rich(
+                                  TextSpan(
+                                    text: '$says · ',
+                                    children: [
+                                      TextSpan(
+                                        text: hhmm(widget.m.at),
+                                        style: VText.doto(13, weight: 700),
+                                      ),
+                                    ],
+                                  ),
                                   style: VText.inter(13).copyWith(
                                     color: VColors.black.withValues(
                                       alpha: 0.65,
@@ -1884,33 +1895,19 @@ class _MomentCardState extends ConsumerState<_MomentCard>
                           ),
                         ],
                       ),
-                      // While it's live: the reply and Close.
+                      // While it's live: the reply. (It folds away by
+                      // itself when the moment is over.)
                       if (widget.live) ...[
                         const SizedBox(height: 14),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            VPill(
-                              moment.back,
-                              fill: VFill.filled,
-                              onTap: _back,
-                              style: VText.inter(13, weight: 600),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 9,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            VPill(
-                              'Close',
-                              onTap: _close,
-                              style: VText.inter(13, weight: 500),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 8,
-                              ),
-                            ),
-                          ],
+                        VPill(
+                          moment.back,
+                          fill: VFill.filled,
+                          onTap: _back,
+                          style: VText.inter(13, weight: 600),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 9,
+                          ),
                         ),
                       ],
                     ],

@@ -16,14 +16,15 @@ extension MomentCopy on VMoment {
     VMoment.hug => 'Hug back',
     VMoment.kiss => 'Kiss back',
     VMoment.missYou => 'Miss you too',
-    VMoment.angryPoke => 'Poke back',
+    VMoment.angryPoke => 'Send a kiss',
     VMoment.brokenHeart => 'Send a hug',
   };
 
   /// What the reply button sends: the same moment, except a broken heart
-  /// gets a hug.
+  /// gets a hug, and an angry poke a kiss.
   VMoment get reply => switch (this) {
     VMoment.brokenHeart => VMoment.hug,
+    VMoment.angryPoke => VMoment.kiss,
     _ => this,
   };
 
