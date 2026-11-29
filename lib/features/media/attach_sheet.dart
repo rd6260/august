@@ -50,8 +50,11 @@ enum AttachKind {
 Future<AttachChoice?> showAttachSheet(
   BuildContext context, {
   bool recent = true,
-}) =>
-    showOverlayPage<AttachChoice>(context, (_) => AttachSheet(recent: recent));
+}) => showOverlayPage<AttachChoice>(
+  context,
+  (_) => AttachSheet(recent: recent),
+  fast: true,
+);
 
 class AttachSheet extends StatefulWidget {
   const AttachSheet({super.key, this.recent = true});
@@ -76,27 +79,30 @@ class _AttachSheetState extends State<AttachSheet> {
           child: GestureDetector(
             onTap: () => Navigator.of(context)
                 .pop(_picked.isEmpty ? null : AttachRecent(List.of(_picked))),
-            child: ColoredBox(color: VPalette.of(context).popupScrim),
+            // A light dim: the chat stays there behind the glass.
+            child: ColoredBox(
+              color: VPalette.of(context).popupScrim.withValues(alpha: 0.25),
+            ),
           ),
         ),
         Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          // The clean look: soft tiles, no outlines, no line along the top.
+          left: 10,
+          right: 10,
+          bottom: MediaQuery.paddingOf(context).bottom + 10,
+          // The chat's glass: a floating card, frosted, the chat blurred
+          // through it. The clean look: soft tiles, no outlines.
           child: VQuiet(
             child: VGlass(
-              radius: 28,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(28),
-              ),
-              tint: VPalette.of(context).glassSheet,
-              blur: 14,
+              radius: 32,
+              frosted: true,
+              blur: 30,
+              tint: VInk.surfaceOf(context).withValues(alpha: 0.5),
               border: false,
-              child: SafeArea(
-                top: false,
+              child: MediaQuery.removePadding(
+                context: context,
+                removeBottom: true,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 26),
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 22),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -183,7 +189,7 @@ class _AttachSheetState extends State<AttachSheet> {
                         physics: const NeverScrollableScrollPhysics(),
                         mainAxisSpacing: 20,
                         crossAxisSpacing: 6,
-                        childAspectRatio: 0.92,
+                        childAspectRatio: 0.86,
                         children: [
                           for (final k in AttachKind.values)
                             Semantics(
@@ -198,8 +204,14 @@ class _AttachSheetState extends State<AttachSheet> {
                                   children: [
                                     SizedBox.square(
                                       dimension: 58,
-                                      child: VOutlined(
-                                        radius: 29,
+                                      // Soft glass circles, like the
+                                      // chat's call buttons.
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: VInk.of(context)
+                                              .withValues(alpha: 0.1),
+                                        ),
                                         child: Center(
                                           child: VIconView(k.icon, size: 24),
                                         ),

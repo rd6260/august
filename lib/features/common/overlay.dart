@@ -13,27 +13,32 @@ void dropKeyboard() => FocusManager.instance.primaryFocus?.unfocus(
 /// Opens [builder] over everything as a see-through page for overlays
 /// drawn on the chat (message actions, the poke picker, sheets): it fades
 /// in and rises a little on iOS's ease-out, and settles back on the way
-/// out.
-Future<T?> showOverlayPage<T>(BuildContext context, WidgetBuilder builder) {
+/// out. [fast] for a small menu that should be there the moment it's
+/// asked for (the + menu): quicker, with a shorter rise.
+Future<T?> showOverlayPage<T>(
+  BuildContext context,
+  WidgetBuilder builder, {
+  bool fast = false,
+}) {
   dropKeyboard();
   return Navigator.of(context, rootNavigator: true).push<T>(
     PageRouteBuilder<T>(
       opaque: false,
       barrierColor: VColors.transparent,
-      transitionDuration: const Duration(milliseconds: 380),
-      reverseTransitionDuration: const Duration(milliseconds: 260),
+      transitionDuration: Duration(milliseconds: fast ? 180 : 380),
+      reverseTransitionDuration: Duration(milliseconds: fast ? 150 : 260),
       pageBuilder: (context, _, _) => builder(context),
       transitionsBuilder: (context, animation, _, child) {
         final a = CurvedAnimation(
           parent: animation,
-          curve: Curves.easeOutQuart,
+          curve: fast ? Curves.easeOutCubic : Curves.easeOutQuart,
           reverseCurve: Curves.easeInCubic,
         );
         return FadeTransition(
           opacity: a,
           child: SlideTransition(
             position: Tween(
-              begin: const Offset(0, 0.06),
+              begin: Offset(0, fast ? 0.03 : 0.06),
               end: Offset.zero,
             ).animate(a),
             child: ScaleTransition(
