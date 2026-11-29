@@ -395,27 +395,33 @@ Future<void> _background(RemoteMessage message) async {
       await refreshWidgetInBackground(
         api: b.api,
         identity: b.identity,
-        store: await LocalStore.open(dir),
+        store: b.store,
         dir: dir,
       );
     } on Object {
       // Offline: the background check or the app will redraw it.
+    } finally {
+      await b.store.close();
     }
     return;
   }
   await Push.ready();
   final store = await LocalStore.open(dir);
-  final n = await Push.describe(
-    message.data,
-    vault: await DataHome.vault(),
-    store: store,
-  );
-  if (n != null) {
-    await Push.show(
-      n,
-      id: n.moment ? 2 : 1,
-      key: message.data['id'] as String?,
+  try {
+    final n = await Push.describe(
+      message.data,
+      vault: await DataHome.vault(),
       store: store,
     );
+    if (n != null) {
+      await Push.show(
+        n,
+        id: n.moment ? 2 : 1,
+        key: message.data['id'] as String?,
+        store: store,
+      );
+    }
+  } finally {
+    await store.close();
   }
 }

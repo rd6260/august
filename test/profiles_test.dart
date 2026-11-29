@@ -5,6 +5,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:august/features/dev/dev_pages.dart';
+import 'package:august/net/api.dart';
+import 'package:august/net/local_store.dart';
 import 'package:august/platform/data_home.dart';
 
 /// The dev flavor's profiles: folders under August/profiles, one current.
@@ -44,6 +46,18 @@ void main() {
     expect(all.map((p) => p.name), ['Main', 'Tester Two']);
     expect(all.last.partner, 'Shruti');
     expect(all.first.partner, isNull);
+  });
+
+  test('the partner shows from the profile\'s database too', () async {
+    final p = await Profiles.create('Tester Three');
+    final store = await LocalStore.open(
+      Directory('${root.path}/profiles/${p.id}'),
+    );
+    store.partner = const Member(id: 'x', name: 'Meera', pubkey: 'k');
+    await store.flush();
+    await store.close();
+    final all = await Profiles.all();
+    expect(all.firstWhere((x) => x.id == p.id).partner, 'Meera');
   });
 
   test('deleting removes a profile, never the current one', () async {

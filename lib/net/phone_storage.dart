@@ -64,7 +64,7 @@ class PhoneStorage implements StorageRepository {
   ];
 
   int _doodleBytes() {
-    // Doodles live in moose.json: about 12 bytes a point.
+    // Doodles live in the database (august.db): about 12 bytes a point.
     var points = 0;
     for (final d in store.doodles) {
       for (final s in d.strokes) {

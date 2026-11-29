@@ -138,52 +138,57 @@ class _Check extends TaskHandler {
     if (b == null || _busy) return;
     _busy = true;
     try {
-      // The app may have written since: read its store afresh.
+      // The app may have written since: read its store afresh (and close
+      // it after: this runs every few minutes).
       final store = await LocalStore.open(b.dir);
-      if (!store.paired) return;
-      final List<Mail> mail;
       try {
-        mail = await b.api.inbox();
-      } on Object {
-        return; // offline: next time
-      }
-      for (final m in mail) {
-        if (!_told.add(m.id)) continue;
-        final n = await Push.describe(
-          {'kind': m.kind, 'body': m.body},
-          vault: b.vault,
-          store: store,
-        );
-        if (n != null) {
-          await Push.show(n, id: n.moment ? 2 : 1, key: m.id, store: store);
-        }
-      }
-      // Doodle changes waiting: the home screen widget catches up (a
-      // safety net for a wake push that didn't get through).
-      if (mail.any((m) => m.kind == 'doodle')) {
+        if (!store.paired) return;
+        final List<Mail> mail;
         try {
-          await refreshWidgetInBackground(
-            api: b.api,
-            identity: b.identity,
-            store: store,
-            dir: b.dir,
-            mail: mail,
-          );
+          mail = await b.api.inbox();
         } on Object {
-          // Next time.
+          return; // offline: next time
         }
+        for (final m in mail) {
+          if (!_told.add(m.id)) continue;
+          final n = await Push.describe(
+            {'kind': m.kind, 'body': m.body},
+            vault: b.vault,
+            store: store,
+          );
+          if (n != null) {
+            await Push.show(n, id: n.moment ? 2 : 1, key: m.id, store: store);
+          }
+        }
+        // Doodle changes waiting: the home screen widget catches up (a
+        // safety net for a wake push that didn't get through).
+        if (mail.any((m) => m.kind == 'doodle')) {
+          try {
+            await refreshWidgetInBackground(
+              api: b.api,
+              identity: b.identity,
+              store: store,
+              dir: b.dir,
+              mail: mail,
+            );
+          } on Object {
+            // Next time.
+          }
+        }
+        final at = DateTime.now();
+        await File('${b.dir.path}/${BackgroundCheck._file}')
+            .writeAsString(jsonEncode({'at': at.toIso8601String()}));
+        final partner = store.partner?.name ?? '';
+        await FlutterForegroundTask.updateService(
+          notificationTitle: partner.isEmpty
+              ? 'Keeping in touch'
+              : 'Keeping in touch with $partner',
+          notificationText: BackgroundCheck.line(at),
+          notificationIcon: BackgroundCheck.icon,
+        );
+      } finally {
+        await store.close();
       }
-      final at = DateTime.now();
-      await File('${b.dir.path}/${BackgroundCheck._file}')
-          .writeAsString(jsonEncode({'at': at.toIso8601String()}));
-      final partner = store.partner?.name ?? '';
-      await FlutterForegroundTask.updateService(
-        notificationTitle: partner.isEmpty
-            ? 'Keeping in touch'
-            : 'Keeping in touch with $partner',
-        notificationText: BackgroundCheck.line(at),
-        notificationIcon: BackgroundCheck.icon,
-      );
     } finally {
       _busy = false;
     }

@@ -23,6 +23,7 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     store = await LocalStore.open(dir)
       ..partner = Member(id: 'a', name: 'Shruti', pubkey: shruti.publicKey);
+    addTearDown(store.close);
     fromShruti = await shruti.channelTo(me.publicKey);
   });
 

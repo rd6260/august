@@ -163,6 +163,17 @@ Tell the user the APK was built with local Flutter (3.50), not CI's 3.47.9.
 
 `lib/net/updater.dart` checks `update.json` at launch and on resume, **at most every 6 hours** (`Updater.every`). Settings › Check for updates checks immediately. The dev flavor never self-updates.
 
+## Pending clean-ups
+
+Code that exists only for a one-time step and must go in a **later** release. Do these when preparing that release, and delete each line here once done.
+
+- **In the release after 0.36.0 (0.37.0):** drop the `moose.json` → drift import. 0.36.0 moves the on-phone store from `moose.json` into `august.db` (drift); every phone that installs 0.36.0 imports once and keeps `moose.json.pre-drift` as a backup. Then remove:
+  - `LocalStore._importJson` and its call in `LocalStore.open` (`lib/net/local_store.dart`), and the `'importing'` row it uses;
+  - the `moose.json` fallback in `Profiles._partnerIn` and the `moose.json` checks in `Profiles.moveInPrivateData` (`lib/platform/data_home.dart`);
+  - the `from moose.json` test group in `test/net/store_test.dart` and the `moose.json` profile test in `test/profiles_test.dart`;
+  - add a one-line delete of any leftover `moose.json.pre-drift` in `LocalStore.open` (remove that line too, a release later).
+  - Search `TODO(0.37.0)` to find them all.
+
 ## Flavors, devices, data
 
 - **One app ID, two flavors:** `com.rd6260.august` is shared by **prod** ("August": private storage, Keystore secrets, self-updates; what CI ships) and **dev** ("August Dev": local builds), so only one is installed at a time.
@@ -198,6 +209,7 @@ Tell the user the APK was built with local Flutter (3.50), not CI's 3.47.9.
 | Space (third tab: the chat's media; its settings button opens Settings) | `lib/features/space/space_page.dart` |
 | Settings, About, dev pages | `lib/features/settings/`, `lib/features/dev/dev_pages.dart` |
 | State | `lib/data/providers.dart`, `lib/data/models.dart` |
+| On-phone store (drift: `august.db`) | `lib/net/local_store.dart`, `lib/net/db/august_db.dart` (+ generated `august_db.g.dart`: after changing tables, `dart run build_runner build --delete-conflicting-outputs`, and commit the `.g.dart`) |
 | Network, wire format, push, updater | `lib/net/` |
 | Mock data and repositories | `lib/mock/` |
 | Design widgets | `lib/core/widgets/` (`VGlass`, `VQuiet`/`VOutlined`, `VSlider`, `VSegmented`, `VListRow`, `VPill`, `VCircleButton`, …) |

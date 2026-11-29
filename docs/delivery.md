@@ -21,7 +21,7 @@ sequenceDiagram
   DB-->>RT: new row
   RT-->>API: change for Shruti
   API-->>A: WebSocket /v1/live {"type":"mail"…}
-  A->>A: open, apply, save to moose.json
+  A->>A: open, apply, save to august.db
   A->>API: POST /v1/mail/ack {ids}
   API->>DB: delete
   A->>API: POST /v1/mail (receipt: delivered / seen)
@@ -52,7 +52,7 @@ The server only sees the kind. Inside, `lib/net/wire.dart` defines the plaintext
 ## The wire format
 
 - **JSON inside the sealed box.** `fromMe` is never sent: the receiver flips it. Doodle strokes swap `me` and `partner` on arrival.
-- **Local-only fields** (file paths, download state) are kept in `moose.json` but stripped before sealing.
+- **Local-only fields** (file paths, download state) are kept in `august.db` but stripped before sealing.
 - **Forward compatibility:** an envelope type this version doesn't know decodes to `null` and is skipped, not crashed on.
 - **Size:** the API rejects bodies over 256 KB. Anything big goes through storage as a sealed blob (see [Security](security.md#sealing-media)).
 

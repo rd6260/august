@@ -25,31 +25,42 @@ Future<void> widgetTapped(Uri? uri) async {
   if (host != 'refresh' && host != 'redraw') return;
   WidgetsFlutterBinding.ensureInitialized();
   final dir = await DataHome.dir();
-  final store = await LocalStore.open(dir);
   final config = NeonConfig.fromEnvironment;
-  if (host == 'refresh' && config != null && store.paired) {
+  if (host == 'refresh' && config != null) {
+    // Its store is this phone's, freshly opened.
+    final b = await NeonBackend.open(
+      config,
+      vault: await DataHome.vault(),
+      dir: dir,
+    );
     try {
-      final b = await NeonBackend.open(
-        config,
-        vault: await DataHome.vault(),
-        dir: dir,
-      );
-      await refreshWidgetInBackground(
-        api: b.api,
-        identity: b.identity,
-        store: store,
-        dir: dir,
-      );
-      return;
+      if (b.store.paired) {
+        await refreshWidgetInBackground(
+          api: b.api,
+          identity: b.identity,
+          store: b.store,
+          dir: dir,
+        );
+        return;
+      }
     } on Object {
-      // Offline: what this phone has.
+      // Offline: what this phone has, below.
+    } finally {
+      await b.store.close();
     }
   }
-  await DoodleWidget.show(
-    doodle: store.doodles.where((d) => d.id == store.widgetDoodle).firstOrNull,
-    theme: store.theme,
-    dir: dir,
-  );
+  final store = await LocalStore.open(dir);
+  try {
+    await DoodleWidget.show(
+      doodle: store.doodles
+          .where((d) => d.id == store.widgetDoodle)
+          .firstOrNull,
+      theme: store.theme,
+      dir: dir,
+    );
+  } finally {
+    await store.close();
+  }
 }
 
 /// Redraws the home screen widget while August is closed: the boards on

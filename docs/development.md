@@ -111,7 +111,7 @@ build/linux/x64/debug/bundle/august
 
 | | Linux |
 | --- | --- |
-| App data | `~/.local/share/com.rd6260.august/` (`moose.json`, `vault.json`) |
+| App data | `~/.local/share/com.rd6260.august/` (`august.db`, `vault.json`) |
 | Cache | `~/.cache/com.rd6260.august/` |
 | Secrets | `FileVault`: a private `vault.json`, because the desktop keyring isn't always reachable |
 | Audio and video | media_kit (libmpv) |

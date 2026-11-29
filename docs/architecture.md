@@ -52,7 +52,7 @@ Device features that the mocks can't provide (`MediaSource`, `Voice`, `SongPlaye
 | `PairRepository` | Who you're paired with, invites, joining, re-pair, unpair, security code | `NeonPairRepository` |
 | `ChatRepository` | Send, react, receipts, typing, moments, media, theme, calls; and a stream of `ChatEvent`s | `NeonChatRepository` |
 | `DoodleRepository` | Boards and their stroke ops | `_StoredDoodles` (synced as sealed mail) |
-| `StickerRepository` | Packs and favourites | `_StoredStickers` (kept in `moose.json`) |
+| `StickerRepository` | Packs and favourites | `_StoredStickers` (kept in `august.db`) |
 | `MemeRepository` | Meme and GIF search | `WebMemes` (Reddit via meme-api.com, KLIPY with a key) |
 | `MusicRepository` | Song search | `YouTubeSongs` |
 | `StorageRepository` | Space used by kind, and clearing | `PhoneStorage` |
@@ -89,7 +89,7 @@ The conversation lives **on the phone**, not on the server.
 
 | Where | What | How |
 | --- | --- | --- |
-| `moose.json` (app support folder) | Pairing, partner, messages, doodles, stickers, theme, settings, profile pictures | `LocalStore`: JSON, written shortly after a change; writes queue so two never race on the temp file |
+| `august.db` (app support folder) | Pairing, partner, messages, doodles, stickers, theme, settings, profile pictures | `LocalStore` over a drift (SQLite) database (`lib/net/db/august_db.dart`): one row per message (`stored_messages`, ordered by `seq`) and a JSON value per key for the rest (`kept`). A save, shortly after a change, writes only what changed; SQLite runs on a background isolate, in WAL mode so the push handler and the background check can read while the app writes (the dev flavor's profiles, on shared storage behind Android's FUSE layer, use the rollback journal instead). Each dev profile has its own `august.db` in its folder. Up to 0.35 this was one `moose.json`; 0.36.0 imports it once and keeps `moose.json.pre-drift` |
 | Vault | The X25519 identity, the hidden account's credentials and the session cookie | `SecureVault` (Android Keystore through flutter_secure_storage), `FileVault` (a private `vault.json` on Linux), `MemoryVault` (tests) |
 | Media folder | Photos, videos, voice notes, round videos, stickers and wallpapers | Plain files, measured and cleared by `PhoneStorage` |
 

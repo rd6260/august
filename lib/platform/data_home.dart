@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:sqlite3/sqlite3.dart';
 
+import '../net/local_store.dart';
 import '../net/vault.dart';
 
 /// The dev flavor on Android (`flutter run --flavor dev`): data lives in the
@@ -102,14 +104,42 @@ abstract final class Profiles {
     } on Object {
       // Unnamed.
     }
+    partner = _partnerIn(dir);
+    return Profile(id: id, name: name, partner: partner);
+  }
+
+  /// The partner's name in the profile at [dir], read straight from its
+  /// database (no store opened for a list of names).
+  static String? _partnerIn(String dir) {
+    final db = File('$dir/august.db');
+    if (db.existsSync()) {
+      try {
+        // Read-write (it creates nothing): a journal left by a crash can be
+        // rolled back, which read-only can't.
+        final c = sqlite3.open(db.path, mode: OpenMode.readWrite);
+        try {
+          final rows = c.select("SELECT value FROM kept WHERE key = 'partner'");
+          if (rows.isNotEmpty) {
+            final p = jsonDecode(rows.first['value'] as String);
+            if (p is Map) return p['name'] as String?;
+          }
+        } finally {
+          c.close();
+        }
+      } on Object {
+        // Not readable: as if not set up.
+      }
+    }
+    // TODO(0.37.0): remove this moose.json fallback; see AGENT.md ›
+    // Pending clean-ups.
     try {
-      final j = jsonDecode(await File('$dir/moose.json').readAsString());
+      final j = jsonDecode(File('$dir/moose.json').readAsStringSync());
       final p = (j as Map)['partner'];
-      if (p is Map) partner = p['name'] as String?;
+      if (p is Map) return p['name'] as String?;
     } on Object {
       // Not set up yet.
     }
-    return Profile(id: id, name: name, partner: partner);
+    return null;
   }
 
   /// A new, empty profile named [name] (it starts at Welcome).
@@ -167,12 +197,25 @@ abstract final class Profiles {
     await to.create(recursive: true);
     await File('${to.path}/profile.json')
         .writeAsString(jsonEncode({'name': 'Main'}));
-    if (!File('${from.path}/moose.json').existsSync()) return;
+    // TODO(0.37.0): drop the moose.json checks here; see AGENT.md ›
+    // Pending clean-ups.
+    if (!File('${from.path}/august.db').existsSync() &&
+        !File('${from.path}/moose.json').existsSync()) {
+      return;
+    }
     await _copy(from, to);
     // Stored media paths point into the old folder; point them here.
-    final store = File('${to.path}/moose.json');
-    final text = await store.readAsString();
-    await store.writeAsString(text.replaceAll(from.path, to.path), flush: true);
+    final json = File('${to.path}/moose.json');
+    if (json.existsSync()) {
+      final text = await json.readAsString();
+      await json.writeAsString(
+        text.replaceAll(from.path, to.path),
+        flush: true,
+      );
+    }
+    final store = await LocalStore.open(to);
+    await store.movePaths(from.path, to.path);
+    await store.close();
     final vault = FileVault('${to.path}/vault.json');
     for (final key in vaultKeys) {
       final v = await const SecureVault().read(key);

@@ -50,7 +50,7 @@ Every screen comes in both inks: white on dark wallpapers and black on light one
 ```mermaid
 flowchart LR
   subgraph A["Rohan's phone"]
-    A1[August] --- A2[(moose.json<br/>history)]
+    A1[August] --- A2[(august.db<br/>history)]
     A1 --- A3[(Keystore<br/>X25519 key)]
   end
   subgraph N["Neon (one branch)"]
@@ -63,7 +63,7 @@ flowchart LR
     API --- S3
   end
   subgraph B["Shruti's phone"]
-    B1[August] --- B2[(moose.json)]
+    B1[August] --- B2[(august.db)]
   end
   A1 -- "sealed mail" --> API
   API -- "WebSocket" --> B1

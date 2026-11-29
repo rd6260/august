@@ -82,6 +82,7 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('august-store');
     addTearDown(() => dir.delete(recursive: true));
     final store = await LocalStore.open(dir);
+    addTearDown(store.close);
     expect(store.paired, isFalse);
     final day = MockData.messages();
     store
@@ -98,6 +99,7 @@ void main() {
       ];
     await store.flush();
     final again = await LocalStore.open(dir);
+    addTearDown(again.close);
     expect(again.myName, 'Rohan');
     expect(again.messages, hasLength(day.length + 1));
     for (var i = 0; i < day.length; i++) {

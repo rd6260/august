@@ -63,7 +63,7 @@ If the server swapped in its own key, the two phones would show different codes.
 
 | Protection | How |
 | --- | --- |
-| **Private storage** | History in `moose.json` and media files in app-private storage; secrets in the Keystore |
+| **Private storage** | History in `august.db` (SQLite) and media files in app-private storage; secrets in the Keystore |
 | **App lock** | A 4–6 digit PIN, kept in the vault. With a PIN set, August opens locked and locks again after the chosen time in the background. Five wrong tries mean a 30-second wait |
 | **Decoy PIN** | A second PIN that opens an empty chat with a made-up name (default "Neha"). Every action there is inert, and it must differ from the real PIN |
 | **Hide in recent apps** | Sets `FLAG_SECURE`: no thumbnail in Recents, and screenshots and screen recording are blocked |
