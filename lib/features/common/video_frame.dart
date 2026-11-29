@@ -11,6 +11,7 @@ class RoundPlayer extends StatefulWidget {
     super.key,
     required this.playing,
     this.progress,
+    this.onEnded,
   });
 
   final String path;
@@ -18,6 +19,9 @@ class RoundPlayer extends StatefulWidget {
 
   /// Set to how far through it is (0–1) as it plays, for its ring.
   final ValueNotifier<double>? progress;
+
+  /// It played to the end.
+  final VoidCallback? onEnded;
 
   @override
   State<RoundPlayer> createState() => _RoundPlayerState();
@@ -28,14 +32,20 @@ class _RoundPlayerState extends State<RoundPlayer> {
     File(widget.path),
   );
 
+  /// Told [RoundPlayer.onEnded] for this play already.
+  var _ended = false;
+
   void _report() {
     final v = _c.value;
-    final p = widget.progress;
-    if (p == null || !v.isInitialized || v.duration == Duration.zero) return;
-    p.value = (v.position.inMilliseconds / v.duration.inMilliseconds).clamp(
-      0.0,
-      1.0,
-    );
+    if (!v.isInitialized || v.duration == Duration.zero) return;
+    widget.progress?.value =
+        (v.position.inMilliseconds / v.duration.inMilliseconds).clamp(0.0, 1.0);
+    if (widget.playing &&
+        !_ended &&
+        v.position >= v.duration - const Duration(milliseconds: 80)) {
+      _ended = true;
+      widget.onEnded?.call();
+    }
   }
 
   @override
@@ -54,11 +64,15 @@ class _RoundPlayerState extends State<RoundPlayer> {
     super.didUpdateWidget(old);
     if (!_c.value.isInitialized || old.playing == widget.playing) return;
     if (widget.playing) {
+      _ended = false;
       _c
         ..seekTo(Duration.zero)
         ..play();
     } else {
-      _c.pause();
+      // Back to its first frame, as it sits in the chat.
+      _c
+        ..pause()
+        ..seekTo(Duration.zero);
     }
   }
 

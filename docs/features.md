@@ -48,7 +48,7 @@ Code: `features/onboarding/` (`onboarding_pages.dart`, `pair_card.dart`, `step_p
 | Reactions | Six quick emoji and more, shown as chips |
 | Photo | Single or a 2–4 grid with "+n". While it downloads: a ring that spins until the first bytes come, then fills with them, and "From the cloud · 1.2 of 2.4 MB". Videos and round videos show the same ring |
 | Video | Thumbnail from the first frame, duration and play |
-| Round video | A circle with a progress ring; muted autoplay |
+| Round video | A circle with a ring just outside it. A tap plays it right there in the chat, with sound: it grows to most of the width, the ring fills as it plays, and it shrinks back when it ends (or on another tap). One plays at a time |
 | Voice | Play/pause, the real waveform filling as it plays, and the time counting up |
 | Song | Thumbnail, title (scrolls when long), artist and the 15-second range; loading, then live progress |
 | Meme / GIF | Autoplay, with a "via KLIPY" or "r/sub" caption |

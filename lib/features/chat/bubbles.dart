@@ -157,7 +157,6 @@ class MessageView extends StatelessWidget {
         m,
         video,
         playing: playing,
-        onTap: () => actions.onOpenMedia?.call(m, 0),
       ),
       TextBody(:final text) when (m.body as TextBody).emojiOnly => _EmojiOnly(
         m,
@@ -1184,18 +1183,16 @@ class _Video extends StatelessWidget {
 
 /// A round video note (B6): a circle, no bubble, with its progress ring
 /// while playing, or muted autoplay.
+/// The round video playing in the chat, by message id: one at a time, so
+/// tapping another stops this one.
+final _roundNow = ValueNotifier<String?>(null);
+
 class _RoundVideo extends StatefulWidget {
-  const _RoundVideo(
-    this.m,
-    this.video, {
-    required this.playing,
-    required this.onTap,
-  });
+  const _RoundVideo(this.m, this.video, {required this.playing});
 
   final Message m;
   final Media video;
   final bool playing;
-  final VoidCallback onTap;
 
   @override
   State<_RoundVideo> createState() => _RoundVideoState();
@@ -1213,21 +1210,74 @@ class _RoundVideoState extends State<_RoundVideo> {
   final _progress = ValueNotifier<double>(0);
 
   @override
+  void initState() {
+    super.initState();
+    _roundNow.addListener(_changed);
+  }
+
+  @override
   void dispose() {
+    _roundNow.removeListener(_changed);
+    // Scrolled away (or deleted) mid-play: nothing left playing.
+    if (_roundNow.value == widget.m.id) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_roundNow.value == widget.m.id) _roundNow.value = null;
+      });
+    }
     _progress.dispose();
     super.dispose();
   }
 
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
   Message get m => widget.m;
   Media get video => widget.video;
-  bool get playing => widget.playing;
-  VoidCallback get onTap => widget.onTap;
+
+  /// Playing here in the chat, with its sound, grown.
+  bool get playing => widget.playing || _roundNow.value == m.id;
+
+  /// A tap plays it right here, bigger, and a second tap stops it; it
+  /// shrinks back when it ends. Not here yet: its own control handles it.
+  void _tap() {
+    if (_away || video.transfer == Transfer.uploading) return;
+    HapticFeedback.selectionClick();
+    _progress.value = 0;
+    _roundNow.value = _roundNow.value == m.id ? null : m.id;
+  }
+
+  void _ended() {
+    if (_roundNow.value == m.id) _roundNow.value = null;
+  }
 
   @override
   Widget build(BuildContext context) {
-    final size = playing ? 180.0 : 150.0;
+    // Grown to most of the message width while it plays.
+    final big = (MediaQuery.sizeOf(context).width * 0.78 - 8).clamp(
+      150.0,
+      300.0,
+    );
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: playing ? big : 150.0),
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+      builder: (context, size, _) => _round(context, size),
+    );
+  }
+
+  Widget _round(BuildContext context, double size) {
+    // The ring hugs the outside of the video, 5 px out ([VRing] draws its
+    // circle at 0.44 of its box, so the box is sized for that).
+    final ring = (size / 2 + 5) / 0.44;
+    // Let out past the box the video sits in, so it isn't squeezed back.
+    Widget ringAt(double p) => OverflowBox(
+      maxWidth: ring,
+      maxHeight: ring,
+      child: VRing(value: p, size: ring, strokeWidth: 4),
+    );
     return GestureDetector(
-      onTap: onTap,
+      onTap: _tap,
       child: Column(
         crossAxisAlignment: m.fromMe
             ? CrossAxisAlignment.end
@@ -1235,9 +1285,11 @@ class _RoundVideoState extends State<_RoundVideo> {
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox.square(
-            dimension: size + 8,
+            dimension: size + 20,
             child: Stack(
               alignment: Alignment.center,
+              // The ring's box is bigger than this; its circle isn't.
+              clipBehavior: Clip.none,
               children: [
                 ClipOval(
                   child: video.path == null
@@ -1248,6 +1300,7 @@ class _RoundVideoState extends State<_RoundVideo> {
                             video.path!,
                             playing: playing,
                             progress: _progress,
+                            onEnded: _ended,
                           ),
                         ),
                 ),
@@ -1256,8 +1309,7 @@ class _RoundVideoState extends State<_RoundVideo> {
                   TweenAnimationBuilder<double>(
                     tween: Tween(end: video.progress),
                     duration: const Duration(milliseconds: 250),
-                    builder: (context, p, _) =>
-                        VRing(value: p, size: size + 8, strokeWidth: 4),
+                    builder: (context, p, _) => ringAt(p),
                   )
                 else if (video.path == null &&
                     (video.transfer == Transfer.cloudDownloading ||
@@ -1278,20 +1330,19 @@ class _RoundVideoState extends State<_RoundVideo> {
                     onTap: () => _chat(context).download(widget.m.id, video.id),
                   )
                 else if (!playing)
-                  VRing(value: 0, size: size + 8, strokeWidth: 4)
+                  ringAt(0)
                 else if (video.path != null)
                   ValueListenableBuilder(
                     valueListenable: _progress,
-                    builder: (context, p, _) =>
-                        VRing(value: p, size: size + 8, strokeWidth: 4),
+                    builder: (context, p, _) => ringAt(p),
                   )
                 else
                   // The mock has no player: the ring runs on a clock.
                   TweenAnimationBuilder<double>(
                     tween: Tween(begin: 0, end: 1),
                     duration: video.duration ?? const Duration(seconds: 10),
-                    builder: (context, p, _) =>
-                        VRing(value: p, size: size + 8, strokeWidth: 4),
+                    onEnd: _ended,
+                    builder: (context, p, _) => ringAt(p),
                   ),
                 if (video.transfer == Transfer.uploading)
                   OnMedia(
