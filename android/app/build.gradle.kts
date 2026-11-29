@@ -91,6 +91,9 @@ dependencies {
     // NewPipe's extractor finds a song's stream (as in Idris; YouTubeChannel.kt).
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // The floating call window draws the call's video itself
+    // (CallOverlay.kt): flutter_webrtc's WebRTC, which it ships already.
+    compileOnly("io.github.webrtc-sdk:android:150.7871.04")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
 

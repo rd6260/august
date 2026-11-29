@@ -799,3 +799,49 @@ class VShellEdges extends InheritedWidget {
   @override
   bool updateShouldNotify(VShellEdges old) => false;
 }
+
+/// The chat's clean glass (its plus menu): frosted, the surface half
+/// through with the wallpaper blurred behind, no outline, and what's on it
+/// in the soft look ([VQuiet]: outlines become faint fills). For dialogs,
+/// call controls and their panels.
+class VClearGlass extends StatelessWidget {
+  const VClearGlass({
+    super.key,
+    required this.child,
+    this.radius = 22,
+    this.tint,
+  });
+
+  final Widget child;
+
+  /// The Space cards' corners, unless asked otherwise.
+  final double radius;
+
+  /// Over what's always dark (a video), a dark tint; the surface's
+  /// otherwise.
+  final Color? tint;
+
+  @override
+  Widget build(BuildContext context) => VQuiet(
+    // A faint light edge, as glass catches it, so it stands apart from
+    // what's behind (cards, a dark video) without an outline.
+    child: DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(
+          color: VInk.of(context).withValues(alpha: 0.1),
+          width: 0.8,
+        ),
+      ),
+      child: VGlass(
+        radius: radius,
+        frosted: true,
+        blur: 30,
+        tint: tint ?? VInk.surfaceOf(context).withValues(alpha: 0.5),
+        border: false,
+        child: child,
+      ),
+    ),
+  );
+}

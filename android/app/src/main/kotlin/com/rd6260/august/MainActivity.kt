@@ -6,51 +6,56 @@ import io.flutter.plugin.common.MethodChannel
 import com.rd6260.august.youtube.YouTubeChannel
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        /// August's engine, made here rather than by FlutterActivity, so a
+        /// call outlives the screen: swiped away or backed out of
+        /// mid-call, the engine (and the call in it) runs on, kept alive
+        /// by CallService; opened again, the screen joins it.
+        private var engine: FlutterEngine? = null
+
+        /// A call is on (CallPlatform's start till its stop).
+        private var callOn = false
+
+        /// The screen that's open now, if any.
+        private var shown: MainActivity? = null
+
+        /// The call ended with no screen open: the engine goes too.
+        private fun endCall() {
+            callOn = false
+            if (shown != null) return
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (shown == null && !callOn) {
+                    engine?.destroy()
+                    engine = null
+                }
+            }
+        }
+    }
+
     /// The call channel (CallPlatform in Dart).
     private var calls: MethodChannel? = null
 
-    /// A connected video call: leaving August shrinks it to picture in
-    /// picture instead of hiding it.
-    private var autoPip = false
-    private var pipAspect = 1.5
+    override fun provideFlutterEngine(context: android.content.Context): FlutterEngine =
+        engine ?: FlutterEngine(context.applicationContext).also { engine = it }
 
-    private fun pipParams(): android.app.PictureInPictureParams? {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return null
-        val w = (pipAspect * 1000).toInt().coerceIn(420, 2390)
-        val b = android.app.PictureInPictureParams.Builder()
-            .setAspectRatio(android.util.Rational(w, 1000))
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            b.setAutoEnterEnabled(autoPip).setSeamlessResizeEnabled(true)
-        }
-        return b.build()
-    }
-
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        // Android 12+ enters by itself (setAutoEnterEnabled).
-        if (autoPip &&
-            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
-            android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S
-        ) {
-            pipParams()?.let { enterPictureInPictureMode(it) }
-        }
-    }
-
-    override fun onPictureInPictureModeChanged(
-        isInPictureInPictureMode: Boolean,
-        newConfig: android.content.res.Configuration,
-    ) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        calls?.invokeMethod("pip", isInPictureInPictureMode)
-    }
+    /// Only with no call on: one going on keeps the engine (see [engine]).
+    override fun shouldDestroyEngineWithHost(): Boolean = !callOn
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         // First, so a crash on the Android side is written down and shown
         // on the next launch.
         CrashFiles.installCrashHandler(this)
+        shown = this
         super.onCreate(savedInstanceState)
         // Opened by sharing photos or videos to August.
         ShareIntake.handle(this, intent)
+    }
+
+    override fun onDestroy() {
+        val destroying = shouldDestroyEngineWithHost()
+        super.onDestroy()
+        if (shown === this) shown = null
+        if (destroying) engine = null
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -79,16 +84,22 @@ class MainActivity : FlutterActivity() {
         ShareIntake.register(flutterEngine.dartExecutor.binaryMessenger)
         // The sticker tray's WhatsApp tab: WhatsApp's sticker folder.
         WhatsAppStickers.register(this, flutterEngine.dartExecutor.binaryMessenger)
-        // Calls: kept alive in the background, picture in picture, and the
-        // ongoing notification's Hang up (call_platform.dart).
+        // Calls: kept alive in the background, the floating video window
+        // (CallOverlay.kt), and the ongoing notification's Hang up
+        // (call_platform.dart).
         val callChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "august/call")
         calls = callChannel
         CallService.onHangUp = { runOnUiThread { callChannel.invokeMethod("hangUp", null) } }
+        CallOverlay.onTap = { runOnUiThread { callChannel.invokeMethod("floatTap", null) } }
+        CallOverlay.webrtc = flutterEngine.plugins
+            .get(com.cloudwebrtc.webrtc.FlutterWebRTCPlugin::class.java)
+            as? com.cloudwebrtc.webrtc.FlutterWebRTCPlugin
         var callName = "August"
         var callVideo = false
         callChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "start" -> {
+                    callOn = true
                     callName = call.argument<String>("name") ?: "August"
                     callVideo = call.argument<Boolean>("video") ?: false
                     try {
@@ -118,20 +129,30 @@ class MainActivity : FlutterActivity() {
                 }
                 "stop" -> {
                     CallService.stop(this)
+                    CallOverlay.hide()
+                    endCall()
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
                         setShowWhenLocked(false)
                         setTurnScreenOn(false)
                     }
-                    autoPip = false
-                    pipParams()?.let { setPictureInPictureParams(it) }
                     result.success(null)
                 }
-                "autoPip" -> {
-                    autoPip = call.argument<Boolean>("on") ?: false
-                    pipAspect = call.argument<Double>("aspect") ?: 1.5
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                        pipParams()?.let { setPictureInPictureParams(it) }
-                    }
+                // A minimised video call's own window (CallOverlay).
+                "canFloat" -> result.success(CallOverlay.allowed(this))
+                "askFloat" -> {
+                    CallOverlay.ask(this)
+                    result.success(null)
+                }
+                // Null when it's up, else why not.
+                "float" -> result.success(
+                    CallOverlay.show(
+                        this,
+                        call.argument<String>("remote"),
+                        call.argument<String>("local"),
+                    ),
+                )
+                "unfloat" -> {
+                    CallOverlay.hide()
                     result.success(null)
                 }
                 else -> result.notImplemented()

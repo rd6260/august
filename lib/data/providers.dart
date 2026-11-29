@@ -276,6 +276,10 @@ abstract interface class CallLink {
   /// for the front camera, as a mirror would show it.
   Widget? remoteView();
   Widget? localView({bool mirror = true});
+
+  /// The two video tracks' ids, for the floating call window to draw
+  /// (CallOverlay.kt); null when there's none.
+  ({String? remote, String? local})? videoTracks();
 }
 
 /// Somewhere a call can play: its id and what to call it.

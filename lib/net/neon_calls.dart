@@ -336,6 +336,15 @@ class NeonCalls implements CallLink {
         )
       : null;
 
+  @override
+  ({String? remote, String? local})? videoTracks() {
+    if (!_video) return null;
+    final them = remote.srcObject?.getVideoTracks().firstOrNull?.id;
+    final me = _local?.getVideoTracks().firstOrNull?.id;
+    if (them == null && me == null) return null;
+    return (remote: them, local: me);
+  }
+
   Future<void> dispose() async {
     await _signals.cancel();
     await _updates.close();

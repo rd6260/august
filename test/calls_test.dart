@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,12 +19,13 @@ void main() {
     }
   }
 
-  Future<ProviderContainer> open(WidgetTester t) async {
+  Future<ProviderContainer> open(WidgetTester t, {CallLink? link}) async {
     t.view.physicalSize = const Size(1170, 2532);
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
     final c = ProviderContainer(
       overrides: [
+        if (link != null) callLinkProvider.overrideWithValue(link),
         chatRepositoryProvider.overrideWith((ref) {
           final repo = MockChatRepository(
             replyDelay: const Duration(milliseconds: 200),
@@ -179,4 +183,84 @@ void main() {
     expect(t.takeException(), isNull);
     await close(t);
   });
+
+  testWidgets(
+    'a video call with floating off says how to turn it on, then Settings',
+    (t) async {
+      final asked = <String>[];
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('august/call'),
+        (call) async {
+          asked.add(call.method);
+          return call.method == 'canFloat' ? false : null;
+        },
+      );
+      addTearDown(
+        () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('august/call'),
+          null,
+        ),
+      );
+      final link = _Link();
+      await open(t, link: link);
+      await t.tap(find.bySemanticsLabel('Video call'));
+      await frames(t);
+      expect(find.text('Keep the call outside August'), findsNothing);
+      link.say(const CallUpdate(CallPhase.connected));
+      await frames(t);
+      expect(find.text('Keep the call outside August'), findsOneWidget);
+      await t.tap(find.text('Open settings'));
+      await frames(t);
+      expect(asked, contains('askFloat'));
+      expect(find.text('Keep the call outside August'), findsNothing);
+      // Once a call: minimised now, it isn't asked again.
+      await t.tap(find.bySemanticsLabel('Minimize call'));
+      await frames(t);
+      expect(find.text('Keep the call outside August'), findsNothing);
+      link.say(const CallUpdate(CallPhase.ended, CallEnd.hungUp));
+      await frames(t);
+      expect(t.takeException(), isNull);
+      await close(t);
+    },
+  );
+}
+
+/// A call on Neon, without the network: it does what it's told to say.
+class _Link implements CallLink {
+  final _updates = StreamController<CallUpdate>.broadcast();
+  void say(CallUpdate u) => _updates.add(u);
+
+  @override
+  Stream<CallUpdate> get updates => _updates.stream;
+  @override
+  String? get callId => null;
+  @override
+  Future<void> dial({required bool video, required String id}) async =>
+      say(const CallUpdate(CallPhase.ringing));
+  @override
+  Future<void> answer() async {}
+  @override
+  Future<void> hangUp() async =>
+      say(const CallUpdate(CallPhase.ended, CallEnd.hungUp));
+  @override
+  void mute(bool on) {}
+  @override
+  void cameraOff(bool off) {}
+  @override
+  Future<void> flip() async {}
+  @override
+  void speaker(bool on) {}
+  @override
+  Future<List<AudioOut>> outputs() async => const [
+    AudioOut('earpiece', ''),
+    AudioOut('speaker', ''),
+  ];
+  @override
+  Future<void> output(String id) async {}
+  @override
+  Widget? remoteView() => null;
+  @override
+  Widget? localView({bool mirror = true}) => null;
+  @override
+  ({String? remote, String? local})? videoTracks() => null;
 }

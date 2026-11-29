@@ -1,17 +1,18 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Android's side of a call (CallService.kt, MainActivity.kt): a
 /// foreground service that keeps the microphone and camera going while
 /// August is in the background, with an ongoing "on a call" notification
-/// and its Hang up; and picture in picture, so a video call shrinks to a
-/// window over the rest of the phone when you leave August.
+/// and its Hang up; and a minimised video call floating in its own
+/// window over everything (CallOverlay.kt).
 abstract final class CallPlatform {
   static const _channel = MethodChannel('august/call');
 
-  static final _pip = StreamController<bool>.broadcast();
   static final _hangUp = StreamController<void>.broadcast();
+  static final _floatTap = StreamController<void>.broadcast();
   static var _listening = false;
 
   static void _listen() {
@@ -19,18 +20,12 @@ abstract final class CallPlatform {
     _listening = true;
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
-        case 'pip':
-          _pip.add(call.arguments as bool? ?? false);
         case 'hangUp':
           _hangUp.add(null);
+        case 'floatTap':
+          _floatTap.add(null);
       }
     });
-  }
-
-  /// August went into (true) or came out of picture in picture.
-  static Stream<bool> get pip {
-    _listen();
-    return _pip.stream;
   }
 
   /// The notification's Hang up was tapped.
@@ -61,9 +56,41 @@ abstract final class CallPlatform {
   /// a call rings or goes on. Ended turns it off again.
   static Future<void> overLock(bool on) => _call('overLock', on);
 
-  /// Whether leaving August now shrinks it to picture in picture (on for
-  /// a connected video call). [wide] is the window's shape, width over
-  /// height.
-  static Future<void> autoPip(bool on, {double wide = 1.5}) =>
-      _call('autoPip', {'on': on, 'aspect': wide});
+  /// A minimised video call floats in a window of its own over
+  /// everything, August and other apps alike (CallOverlay.kt): allowed
+  /// ("Display over other apps")?
+  static Future<bool> canFloat() async {
+    _listen();
+    try {
+      return await _channel.invokeMethod<bool>('canFloat') ?? false;
+    } on Object catch (e) {
+      debugPrint('CallFloat: canFloat failed: $e');
+      return false;
+    }
+  }
+
+  /// Opens the "Display over other apps" switch in Settings.
+  static Future<void> askToFloat() => _call('askFloat');
+
+  /// Floats the call with its video tracks (flutter_webrtc ids): null
+  /// when it's up, else why it isn't.
+  static Future<String?> float({String? remote, String? local}) async {
+    _listen();
+    try {
+      return await _channel.invokeMethod<String?>('float', {
+        'remote': remote,
+        'local': local,
+      });
+    } on Object catch (e) {
+      return 'channel: $e';
+    }
+  }
+
+  static Future<void> unfloat() => _call('unfloat');
+
+  /// The floating call was tapped: August is coming to the front.
+  static Stream<void> get floatTapped {
+    _listen();
+    return _floatTap.stream;
+  }
 }

@@ -17,9 +17,10 @@ import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../common/art.dart';
 import '../common/avatar.dart';
+import '../common/glass_dialog.dart';
+import '../../core/theme/v_palette.dart';
 import '../common/parts.dart';
 import '../common/rotation.dart';
-import '../../core/theme/v_palette.dart';
 import '../../net/push.dart' show Push, declinedFile;
 import '../../platform/call_platform.dart';
 import '../../platform/data_home.dart';
@@ -93,7 +94,6 @@ class CallPage extends ConsumerStatefulWidget {
     this.answersAfter = const Duration(seconds: 3),
     this.onClose,
     this.minimized = false,
-    this.pip = false,
   });
 
   final bool video;
@@ -109,9 +109,6 @@ class CallPage extends ConsumerStatefulWidget {
 
   /// Shrunk to its island, the app usable around it.
   final bool minimized;
-
-  /// August is in picture in picture: just the two pictures.
-  final bool pip;
 
   /// How long the mock partner takes to pick up.
   final Duration answersAfter;
@@ -237,6 +234,103 @@ class _CallPageState extends ConsumerState<CallPage>
     ref.read(callMinimizedProvider.notifier).set(true);
   }
 
+  /// A connected video call, on Neon: it can float (CallOverlay.kt).
+  bool get _videoOn => _video && _stage == CallStage.connected && _link != null;
+
+  /// "Display over other apps" is on for August, so a minimised video
+  /// call floats in its own window over everything (Telegram's way), in
+  /// August and out of it, where you left it. Off: the island in August,
+  /// and the ongoing notification out of it.
+  bool _canFloat = false;
+
+  /// The floating window is up (or on its way).
+  bool _floating = false;
+
+  /// It wouldn't come up this time it was minimised (why's in the log):
+  /// the island till it's opened again, then another try.
+  bool _floatFailed = false;
+
+  /// Floating is off: the note saying why it's wanted, and how to turn
+  /// it on, is up ([_FloatAsk]); and it's been up once this call.
+  bool _floatAsk = false;
+  bool _floatAsked = false;
+
+  Future<void> _checkFloat() async {
+    final can = await CallPlatform.canFloat();
+    if (!mounted || can == _canFloat) return;
+    setState(() => _canFloat = can);
+  }
+
+  /// Floats the call while it's minimised, or takes the window down.
+  /// [minimized]: what it's about to be, before a frame says so.
+  void _syncFloat({bool? minimized}) {
+    final min = minimized ?? widget.minimized;
+    if (!min) _floatFailed = false;
+    final want = min && _videoOn && _canFloat && !_floatFailed;
+    if (want == _floating) return;
+    setState(() => _floating = want);
+    if (!want) {
+      unawaited(CallPlatform.unfloat());
+      return;
+    }
+    final tracks = _link!.videoTracks();
+    unawaited(
+      CallPlatform.float(remote: tracks?.remote, local: tracks?.local).then((
+        why,
+      ) {
+        if (why == null || !mounted) return;
+        // Can't after all (not a question of permission): the island.
+        debugPrint('Floating call window: $why');
+        setState(() {
+          _floating = false;
+          _floatFailed = true;
+        });
+      }),
+    );
+  }
+
+  /// A video call with floating off, as it connects (every call) or is
+  /// minimised: the note on turning it on, once a call. The island
+  /// meanwhile.
+  Future<void> _offerFloat() async {
+    if (!_videoOn || _canFloat || _floatAsked) return;
+    // Asked fresh: it may have been turned on since.
+    if (await CallPlatform.canFloat()) {
+      if (mounted) setState(() => _canFloat = true);
+      return;
+    }
+    if (_floatAsked || !mounted) return;
+    setState(() {
+      _floatAsked = true;
+      _floatAsk = true;
+    });
+  }
+
+  /// From the note: to Settings (checked again on the way back).
+  void _openFloatSettings() {
+    setState(() => _floatAsk = false);
+    unawaited(CallPlatform.askToFloat());
+  }
+
+  /// Leaving August with the video call full screen: it floats, as if
+  /// minimised, and stays so when you come back.
+  void _leaving() {
+    if (!_videoOn || !_canFloat || _floating) return;
+    if (!widget.minimized) {
+      ref.read(callMinimizedProvider.notifier).set(true);
+    }
+    // Another try, even if it wouldn't come up in August just now; and
+    // now: behind, August draws no frames to get there by.
+    _floatFailed = false;
+    _syncFloat(minimized: true);
+  }
+
+  late final AppLifecycleListener _away = AppLifecycleListener(
+    onHide: _leaving,
+    onResume: () => unawaited(_checkFloat()),
+  );
+  StreamSubscription<void>? _floatTaps;
+
   Future<void> _loadOutputs() async {
     final link = _link;
     final outs = link == null
@@ -311,6 +405,11 @@ class _CallPageState extends ConsumerState<CallPage>
     _notifiedHangUp = CallPlatform.hangUp.listen((_) {
       if (mounted) _end();
     });
+    _away; // listening from now
+    unawaited(_checkFloat());
+    _floatTaps = CallPlatform.floatTapped.listen((_) {
+      if (mounted) ref.read(callMinimizedProvider.notifier).set(false);
+    });
     final name = ref.read(pairingProvider).partner.name;
     if (widget.incoming) {
       // Ringing over the lock screen, waking it.
@@ -375,10 +474,12 @@ class _CallPageState extends ConsumerState<CallPage>
     unawaited(_updates?.cancel());
     unawaited(_notifiedHangUp?.cancel());
     unawaited(_notifiedChoice?.cancel());
+    unawaited(_floatTaps?.cancel());
+    _away.dispose();
+    if (_floating) unawaited(CallPlatform.unfloat());
     _ringsOut?.cancel();
     if (widget.incoming) _life.dispose();
     unawaited(Push.stopRinging());
-    unawaited(CallPlatform.autoPip(false));
     unawaited(CallPlatform.ended());
     // Leaving the page any other way still ends the call.
     if (!_done) unawaited(_link?.hangUp());
@@ -399,8 +500,6 @@ class _CallPageState extends ConsumerState<CallPage>
       );
     }
     unawaited(CallPlatform.connected());
-    // A video call shrinks to a window over the phone when you leave.
-    if (_video) unawaited(CallPlatform.autoPip(true));
     // Whatever's plugged in or paired plays the call.
     unawaited(
       _loadOutputs().then((_) {
@@ -411,6 +510,7 @@ class _CallPageState extends ConsumerState<CallPage>
       }),
     );
     setState(() => _stage = CallStage.connected);
+    unawaited(_offerFloat());
     if (widget.callId case final id?) {
       ref
           .read(messagesProvider.notifier)
@@ -450,19 +550,20 @@ class _CallPageState extends ConsumerState<CallPage>
     ref.listen(incomingMomentProvider, (_, arrival) {
       if (arrival != null) _fly(arrival.moment);
     });
+    ref.listen(callMinimizedProvider, (_, on) {
+      if (on) unawaited(_offerFloat());
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncFloat();
+    });
     final flight = _flight;
     final partner = ref.watch(pairingProvider).partner;
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (widget.pip)
-          _PipView(
-            video: _video && _stage == CallStage.connected,
-            partner: partner,
-            length: _length,
-            remote: _link?.remoteView(),
-            local: _cameraOff ? null : _link?.localView(mirror: _front),
-          )
+        if (widget.minimized && _floating)
+          // In its own window over everything (CallOverlay.kt).
+          const SizedBox.shrink()
         else if (widget.minimized)
           _Island(
             video: _video && _stage == CallStage.connected,
@@ -478,7 +579,7 @@ class _CallPageState extends ConsumerState<CallPage>
           )
         else
           _body(context),
-        if (flight != null && !widget.pip)
+        if (flight != null)
           Positioned.fill(
             child: IgnorePointer(
               child: MomentFlight(
@@ -489,6 +590,11 @@ class _CallPageState extends ConsumerState<CallPage>
                 },
               ),
             ),
+          ),
+        if (_floatAsk)
+          _FloatAsk(
+            onOpen: _openFloatSettings,
+            onLater: () => setState(() => _floatAsk = false),
           ),
       ],
     );
@@ -1184,6 +1290,70 @@ class _VideoCall extends StatelessWidget {
   }
 }
 
+/// Floating is off: why a video call wants it (to stay on screen, over
+/// other apps, when you leave August), and how to turn it on. Over the
+/// call itself, not a page of the app's: the call is over the app.
+class _FloatAsk extends StatelessWidget {
+  const _FloatAsk({required this.onOpen, required this.onLater});
+
+  final VoidCallback onOpen;
+  final VoidCallback onLater;
+
+  static const _steps = [
+    'Tap Open settings.',
+    'Find August, if there\'s a list.',
+    'Turn on "Allow display over other apps".',
+    'Come back here: the call is where you left it.',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = VInk.of(context);
+    return GlassDialog(
+      title: 'Keep the call outside August',
+      no: 'Not now',
+      yes: 'Open settings',
+      onNo: onLater,
+      onYes: onOpen,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'For the video call to stay on screen when you leave August, '
+            'floating over your other apps, August needs "Display over '
+            'other apps".',
+          ),
+          const SizedBox(height: 16),
+          for (final (i, step) in _steps.indexed)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                children: [
+                  // Numbered like the plus menu's tiles: soft circles.
+                  Container(
+                    width: 26,
+                    height: 26,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: ink.withValues(alpha: 0.1),
+                    ),
+                    child: Text(
+                      '${i + 1}',
+                      style: VText.doto(13, weight: 700).copyWith(color: ink),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(step)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The two of you side by side: them on the left, you on the right.
 class _TwoUp extends StatelessWidget {
   const _TwoUp({required this.remote, required this.local});
@@ -1224,8 +1394,10 @@ class _TwoUp extends StatelessWidget {
 }
 
 /// The call shrunk, the app usable around it: a card you can drag to any
-/// side. A video call shows the two of you (them left, you right); a
-/// voice call, who and how long. A tap opens the call again.
+/// side. A voice call shows who and how long, and an end button; a video
+/// call floats in its own window instead (CallOverlay.kt), and only
+/// shows the two of you here when it can't: no buttons, pinch it bigger
+/// or smaller. A tap opens the call again.
 class _Island extends StatefulWidget {
   const _Island({
     required this.video,
@@ -1254,12 +1426,16 @@ class _IslandState extends State<_Island> {
   Offset? _at;
   bool _dragging = false;
 
+  /// A video call's size, pinched (1: as it starts).
+  double _scale = 1;
+  double _scaleAtStart = 1;
+
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     final pad = MediaQuery.paddingOf(context);
-    final w = widget.video ? 216.0 : 196.0;
-    final h = widget.video ? 136.0 : 60.0;
+    final w = widget.video ? 216.0 * _scale : 196.0;
+    final h = widget.video ? 136.0 * _scale : 60.0;
     final minY = pad.top + 8;
     final maxY = size.height - pad.bottom - h - 100;
     // To start: the right side, a quarter of the way down, over what's
@@ -1274,12 +1450,27 @@ class _IslandState extends State<_Island> {
       height: h,
       child: GestureDetector(
         onTap: widget.onOpen,
-        onPanStart: (_) => setState(() {
+        // One finger drags; two pinch a video call bigger or smaller,
+        // about its middle.
+        onScaleStart: (_) => setState(() {
           _dragging = true;
           _at = at;
+          _scaleAtStart = _scale;
         }),
-        onPanUpdate: (d) => setState(() => _at = _at! + d.delta),
-        onPanEnd: (_) => setState(() {
+        onScaleUpdate: (d) => setState(() {
+          if (widget.video && d.pointerCount > 1) {
+            final next = (_scaleAtStart * d.scale).clamp(0.6, 1.8);
+            final grow = Offset(
+              216.0 * (next - _scale),
+              136.0 * (next - _scale),
+            );
+            _scale = next;
+            _at = _at! - grow / 2;
+          } else {
+            _at = _at! + d.focalPointDelta;
+          }
+        }),
+        onScaleEnd: (_) => setState(() {
           _dragging = false;
           // To the nearer side.
           final left = _at!.dx + w / 2 < size.width / 2;
@@ -1338,18 +1529,7 @@ class _IslandState extends State<_Island> {
       borderRadius: BorderRadius.circular(20),
       child: ColoredBox(
         color: VColors.black,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            _TwoUp(remote: widget.remote, local: widget.local),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 8,
-              child: Center(child: _endButton(34)),
-            ),
-          ],
-        ),
+        child: _TwoUp(remote: widget.remote, local: widget.local),
       ),
     ),
   );
@@ -1393,52 +1573,4 @@ class _IslandState extends State<_Island> {
       ),
     );
   }
-}
-
-/// Picture in picture (August shrunk over the rest of the phone): the
-/// two of you edge to edge, and the time; nothing to tap.
-class _PipView extends StatelessWidget {
-  const _PipView({
-    required this.video,
-    required this.partner,
-    required this.length,
-    this.remote,
-    this.local,
-  });
-
-  final bool video;
-  final Person partner;
-  final Duration length;
-  final Widget? remote;
-  final Widget? local;
-
-  @override
-  Widget build(BuildContext context) => VInkScope(
-    ink: VColors.white,
-    child: ColoredBox(
-      color: VColors.black,
-      child: video
-          ? Stack(
-              fit: StackFit.expand,
-              children: [
-                _TwoUp(remote: remote, local: local),
-                Positioned(
-                  left: 6,
-                  bottom: 4,
-                  child: Text(mss(length), style: VText.doto(11)),
-                ),
-              ],
-            )
-          : Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Avatar(partner, size: 40),
-                  const SizedBox(height: 4),
-                  Text(mss(length), style: VText.doto(12)),
-                ],
-              ),
-            ),
-    ),
-  );
 }

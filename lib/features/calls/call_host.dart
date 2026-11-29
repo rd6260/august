@@ -5,13 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../data/providers.dart';
-import '../../platform/call_platform.dart';
 import 'call_page.dart';
 
 /// The call on now, over the whole app (not a page in it), so it lives on
-/// while you go elsewhere: full screen, or shrunk to its island with the
-/// app usable around it, or alone in picture in picture once you leave
-/// August. Back, on the full call, shrinks it.
+/// while you go elsewhere: full screen, or shrunk (a video call to its
+/// own window over everything, CallOverlay.kt) with the app usable around
+/// it. Back, on the full call, shrinks it.
 class CallHost extends ConsumerStatefulWidget {
   const CallHost({super.key, required this.router});
 
@@ -23,15 +22,10 @@ class CallHost extends ConsumerStatefulWidget {
 
 class _CallHostState extends ConsumerState<CallHost> {
   ChildBackButtonDispatcher? _back;
-  StreamSubscription<bool>? _pipChanges;
-  bool _pip = false;
 
   @override
   void initState() {
     super.initState();
-    _pipChanges = CallPlatform.pip.listen((on) {
-      if (mounted) setState(() => _pip = on);
-    });
     final root = widget.router.backButtonDispatcher;
     if (root is RootBackButtonDispatcher) {
       _back = root.createChildBackButtonDispatcher()..addCallback(_onBack);
@@ -49,7 +43,6 @@ class _CallHostState extends ConsumerState<CallHost> {
 
   @override
   void dispose() {
-    unawaited(_pipChanges?.cancel());
     _back?.removeCallback(_onBack);
     super.dispose();
   }
@@ -66,8 +59,7 @@ class _CallHostState extends ConsumerState<CallHost> {
       callId: session.id,
       video: session.video,
       incoming: session.incoming,
-      minimized: minimized && !_pip,
-      pip: _pip,
+      minimized: minimized,
       onClose: (row) {
         ref.read(callMinimizedProvider.notifier).set(false);
         ref.read(callSessionProvider.notifier).end(row);
