@@ -33,6 +33,10 @@ class YouTubeSongs implements MusicRepository, SongPlayer {
     ];
   }
 
+  /// Which play is current: a stop or a load left over from an older one
+  /// (the wave moved again) can't end or cut off the new one.
+  var _turn = 0;
+
   @override
   Future<void> play(
     Song song,
@@ -40,15 +44,26 @@ class YouTubeSongs implements MusicRepository, SongPlayer {
     void Function(Duration elapsed)? onTick,
     void Function()? onDone,
   }) async {
-    await stop();
+    final turn = ++_turn;
+    // The one before ends quietly, with its own onDone.
+    final before = _onDone;
+    _onDone = null;
+    await _state?.cancel();
+    await _position?.cancel();
+    _state = null;
+    _position = null;
+    before?.call();
+    await _player.stop();
+    if (turn != _turn) return;
     _onDone = onDone;
     try {
       final url = _streams[song.videoId] ??= (await resolveAudio(song.videoId))
           .url;
-      await _state?.cancel();
-      await _position?.cancel();
+      if (turn != _turn) return;
       _state = _player.playerStateStream.listen((s) {
-        if (s.processingState == ProcessingState.completed) _done();
+        if (turn == _turn && s.processingState == ProcessingState.completed) {
+          _done();
+        }
       });
       // Load the whole stream and seek, rather than a clipping source:
       // some YouTube streams ignore the clip's start and play from 0:00.
@@ -56,11 +71,14 @@ class YouTubeSongs implements MusicRepository, SongPlayer {
         AudioSource.uri(url),
         initialPosition: start,
       );
+      if (turn != _turn) return;
       if ((_player.position - start).abs() > const Duration(seconds: 1)) {
         await _player.seek(start);
       }
+      if (turn != _turn) return;
       final end = start + const Duration(seconds: 15);
       _position = _player.positionStream.listen((p) {
+        if (turn != _turn) return;
         if (p >= end) {
           unawaited(stop());
         } else if (_player.playing &&
@@ -72,7 +90,7 @@ class YouTubeSongs implements MusicRepository, SongPlayer {
       unawaited(_player.play());
     } on Object {
       _streams.remove(song.videoId); // maybe expired: find it afresh next time
-      _done();
+      if (turn == _turn) _done();
     }
   }
 
@@ -87,9 +105,17 @@ class YouTubeSongs implements MusicRepository, SongPlayer {
 
   @override
   Future<void> stop() async {
-    await _position?.cancel();
+    // Taken now: a play started while this waits keeps its own.
+    final turn = ++_turn;
+    final f = _onDone;
+    _onDone = null;
+    final position = _position;
+    final state = _state;
     _position = null;
-    await _player.stop();
-    _done();
+    _state = null;
+    await position?.cancel();
+    await state?.cancel();
+    if (turn == _turn) await _player.stop();
+    f?.call();
   }
 }

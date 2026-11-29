@@ -57,6 +57,9 @@ class ComposerActions {
 
 /// The chat's composer (C16).
 class Composer extends StatefulWidget {
+  /// How long a held voice note goes on recording after it's let go.
+  static const tail = Duration(milliseconds: 500);
+
   const Composer({
     super.key,
     required this.actions,
@@ -124,6 +127,16 @@ class ComposerState extends State<Composer> with WidgetsBindingObserver {
   /// While recording a round video: its length, for the recorder overlay.
   final _roundLength = ValueNotifier(Duration.zero);
 
+  /// A round video held: how far the finger has slid up (negative) or
+  /// down, for the lock and cancel cues; and whether it's locked (hands
+  /// free, with its buttons).
+  final _roundSlide = ValueNotifier<double>(0);
+  final _roundLocked = ValueNotifier(false);
+
+  /// The mic button, so a round video's lock and cancel bars sit on
+  /// either side of the finger.
+  final _micKey = GlobalKey();
+
   /// The recorder over everything while recording a round video. An
   /// overlay entry, not a route: pushing a route mid-hold makes the
   /// Navigator cancel the finger, and "release to send" never comes.
@@ -189,6 +202,8 @@ class ComposerState extends State<Composer> with WidgetsBindingObserver {
     _text.dispose();
     _focus.dispose();
     _roundLength.dispose();
+    _roundSlide.dispose();
+    _roundLocked.dispose();
     super.dispose();
   }
 
@@ -212,8 +227,11 @@ class ComposerState extends State<Composer> with WidgetsBindingObserver {
   /// press would be lost with it.
   Offset? _holdFrom;
 
+  /// A held voice note is still recording its tail: the next waits.
+  var _ending = false;
+
   void _start(LongPressStartDetails d) {
-    if (!widget.enabled) return;
+    if (!widget.enabled || _ending) return;
     _holdFrom = d.globalPosition;
     HapticFeedback.mediumImpact();
     _length = Duration.zero;
@@ -264,10 +282,20 @@ class ComposerState extends State<Composer> with WidgetsBindingObserver {
         );
       }
       dropKeyboard();
+      _roundSlide.value = 0;
+      _roundLocked.value = false;
       final entry = _roundEntry = OverlayEntry(
         builder: (_) => RoundRecorder(
           length: _roundLength,
           preview: preview,
+          slide: _roundSlide,
+          locked: _roundLocked,
+          mic: _micRect(),
+          onLock: _lockRound,
+          onFlip: () {
+            HapticFeedback.selectionClick();
+            unawaited(widget.roundCamera?.flip());
+          },
           onCancel: _cancel,
           onStop: _finish,
         ),
@@ -287,15 +315,44 @@ class ComposerState extends State<Composer> with WidgetsBindingObserver {
   void _pointerUp(PointerEvent _) {
     if (_holdFrom == null) return;
     _holdFrom = null;
-    if (_rec == _Rec.holding) unawaited(_finish());
+    // Let go of a held voice note: it records a moment longer, so the
+    // last word isn't clipped by lifting the finger as it ends.
+    if (_rec == _Rec.holding) unawaited(_finish(tail: !_round));
+  }
+
+  /// How far a round video's hold must slide up to lock, or down to
+  /// cancel.
+  static const _roundReach = 90.0;
+
+  Rect? _micRect() {
+    final box = _micKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  void _lockRound() {
+    if (_rec != _Rec.holding) return;
+    HapticFeedback.lightImpact();
+    _roundLocked.value = true;
+    setState(() => _rec = _Rec.locked);
   }
 
   void _slideTo(Offset slide) {
     if (_rec != _Rec.holding) return;
     _slide = slide;
+    if (_round) {
+      // A round video: up locks it (hands free), down throws it away.
+      _roundSlide.value = slide.dy;
+      if (slide.dy < -_roundReach) {
+        _lockRound();
+      } else if (slide.dy > _roundReach) {
+        _cancel();
+      }
+      return;
+    }
     if (_slide.dx < -120) {
       _cancel();
-    } else if (!_round && _slide.dy < -80) {
+    } else if (_slide.dy < -80) {
       HapticFeedback.lightImpact();
       setState(() => _rec = _Rec.locked);
     } else {
@@ -321,15 +378,18 @@ class ComposerState extends State<Composer> with WidgetsBindingObserver {
     setState(() => _rec = _Rec.none);
   }
 
-  Future<void> _finish() async {
+  Future<void> _finish({bool tail = false}) async {
     _clock?.cancel();
-    unawaited(_levels?.cancel());
-    final len = _length;
+    // Too short to be on purpose is judged on what was held, not the tail.
+    final held = _length;
+    final len = held + (tail ? Composer.tail : Duration.zero);
+    if (!tail) unawaited(_levels?.cancel());
     final round = _round;
     _closeRound();
     setState(() => _rec = _Rec.none);
     final voice = round ? null : widget.voice;
-    if (len < const Duration(milliseconds: 600)) {
+    if (held < const Duration(milliseconds: 600)) {
+      unawaited(_levels?.cancel());
       await voice?.cancel();
       return;
     }
@@ -344,10 +404,20 @@ class ComposerState extends State<Composer> with WidgetsBindingObserver {
       return;
     }
     if (voice == null) {
-      widget.actions.onSendVoice(len);
+      widget.actions.onSendVoice(held);
       return;
     }
-    final path = await voice.stop();
+    // Still listening through the tail (its loudness goes into the wave).
+    final levels = _levels;
+    _ending = true;
+    final String? path;
+    try {
+      if (tail) await Future<void>.delayed(Composer.tail);
+      unawaited(levels?.cancel());
+      path = await voice.stop();
+    } finally {
+      _ending = false;
+    }
     if (path == null) return;
     widget.actions.onSendVoice(len, path: path, wave: _bars(_wave, 40));
   }
@@ -415,6 +485,7 @@ class ComposerState extends State<Composer> with WidgetsBindingObserver {
         Expanded(child: _field(context)),
         const SizedBox(width: 8),
         AnimatedSwitcher(
+          key: _micKey,
           duration: const Duration(milliseconds: 260),
           switchInCurve: Curves.easeOutBack,
           switchOutCurve: Curves.easeIn,
@@ -882,11 +953,30 @@ class RoundRecorder extends StatelessWidget {
     required this.onCancel,
     required this.onStop,
     this.preview,
+    this.slide,
+    this.locked,
+    this.mic,
+    this.onLock,
+    this.onFlip,
   });
 
   /// The front camera's picture, once it's open (Neon builds).
   final ValueListenable<Widget?>? preview;
   final ValueListenable<Duration> length;
+
+  /// While held: how far the finger has slid (up negative), filling the
+  /// lock bar above the mic or the cancel bar under it.
+  final ValueListenable<double>? slide;
+
+  /// Locked: recording hands free (the bars go; the buttons send).
+  final ValueListenable<bool>? locked;
+
+  /// Where the mic is (the finger), for the bars; none, no bars.
+  final Rect? mic;
+  final VoidCallback? onLock;
+
+  /// Front camera to back, and back again.
+  final VoidCallback? onFlip;
   final VoidCallback onCancel;
   final VoidCallback onStop;
 
@@ -903,7 +993,9 @@ class RoundRecorder extends StatelessWidget {
             valueListenable: length,
             builder: (context, len, _) => Column(
               children: [
-                const SizedBox(height: 110),
+                // The circle lower down the screen than the top: the space
+                // above it and below it share what the screen has.
+                const Spacer(flex: 3),
                 SizedBox.square(
                   dimension: 300,
                   child: Stack(
@@ -945,11 +1037,16 @@ class RoundRecorder extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 10),
-                Text(
-                  'Release to send · slide left to cancel',
-                  style: VText.secondary,
+                ValueListenableBuilder<bool>(
+                  valueListenable: locked ?? ValueNotifier(false),
+                  builder: (context, isLocked, _) => Text(
+                    isLocked
+                        ? 'Locked · tap ■ to send'
+                        : 'Release to send · up to lock · down to cancel',
+                    style: VText.secondary,
+                  ),
                 ),
-                const Spacer(),
+                const Spacer(flex: 2),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -979,10 +1076,14 @@ class RoundRecorder extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 34),
-                    VCircleButton(
-                      icon: VIcon.swapCamera,
-                      size: 44,
-                      onTap: () => HapticFeedback.selectionClick(),
+                    Semantics(
+                      button: true,
+                      label: 'Flip camera',
+                      child: VCircleButton(
+                        icon: VIcon.swapCamera,
+                        size: 44,
+                        onTap: onFlip ?? HapticFeedback.selectionClick,
+                      ),
                     ),
                   ],
                 ),
@@ -991,7 +1092,137 @@ class RoundRecorder extends StatelessWidget {
             ),
           ),
         ),
+        // Either side of the finger: lock above, cancel below.
+        if (mic case final m?)
+          ValueListenableBuilder<bool>(
+            valueListenable: locked ?? ValueNotifier(false),
+            builder: (context, isLocked, _) => isLocked
+                ? const SizedBox.shrink()
+                : ValueListenableBuilder<double>(
+                    valueListenable: slide ?? ValueNotifier(0.0),
+                    builder: (context, dy, _) => _HoldBars(
+                      mic: m,
+                      dy: dy,
+                      onLock: onLock,
+                      onCancel: onCancel,
+                    ),
+                  ),
+          ),
       ],
+    );
+  }
+}
+
+/// The two bars around a held round video's mic, in the voice note's lock
+/// bar's look (a glass capsule): lock above, cancel below. Slide into one
+/// (or tap it); its arrow moves the way the finger is going.
+class _HoldBars extends StatelessWidget {
+  const _HoldBars({
+    required this.mic,
+    required this.dy,
+    this.onLock,
+    this.onCancel,
+  });
+
+  final Rect mic;
+  final double dy;
+  final VoidCallback? onLock;
+  final VoidCallback? onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
+    final up = (-dy / 90).clamp(0.0, 1.0);
+    final down = (dy / 90).clamp(0.0, 1.0);
+    const w = 44.0;
+    const h = 96.0;
+    final left = mic.center.dx - w / 2;
+    return Stack(
+      children: [
+        Positioned(
+          left: left,
+          width: w,
+          bottom: screen.height - mic.top + 12 + 10 * up,
+          height: h,
+          child: _Bar(
+            icon: VIcon.lock,
+            arrow: VIcon.up,
+            label: 'Lock',
+            pull: up,
+            above: true,
+            onTap: onLock,
+          ),
+        ),
+        Positioned(
+          left: left,
+          width: w,
+          // Below the mic, as far as the screen allows.
+          top: math.min(mic.bottom + 12 + 10 * down, screen.height - h - 6),
+          height: h,
+          child: _Bar(
+            icon: VIcon.trash,
+            arrow: VIcon.down,
+            label: 'Cancel',
+            pull: down,
+            above: false,
+            onTap: onCancel,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// One bar: the voice note lock bar's glass capsule, its icon at the far
+/// end and an arrow towards the mic that slides away from it as the
+/// finger goes ([pull], 0–1).
+class _Bar extends StatelessWidget {
+  const _Bar({
+    required this.icon,
+    required this.arrow,
+    required this.label,
+    required this.pull,
+    required this.above,
+    this.onTap,
+  });
+
+  final VIcon icon;
+  final VIcon arrow;
+  final String label;
+  final double pull;
+
+  /// Above the mic (lock): icon at the top, arrow under it.
+  final bool above;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final glyph = VIconView(icon, size: 18);
+    final mover = Transform.translate(
+      // Towards the icon, as far as the finger has gone.
+      offset: Offset(0, (above ? -1 : 1) * 14 * pull),
+      child: Opacity(
+        opacity: 0.55 + 0.45 * pull,
+        child: VIconView(arrow, size: 18),
+      ),
+    );
+    return Semantics(
+      button: true,
+      label: label,
+      child: VTappable(
+        onTap: onTap,
+        child: VGlass(
+          radius: 22,
+          tint: VPalette.of(context).glassSheet,
+          blur: 14,
+          // No outline: just the glass.
+          border: false,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: above ? [glyph, mover] : [mover, glyph],
+          ),
+        ),
+      ),
     );
   }
 }

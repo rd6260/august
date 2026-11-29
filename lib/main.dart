@@ -19,6 +19,7 @@ import 'net/config.dart';
 import 'data/providers.dart';
 import 'net/background_check.dart';
 import 'net/neon_backend.dart';
+import 'net/lrclib.dart';
 import 'net/neon_calls.dart';
 import 'net/phone_media.dart';
 import 'net/phone_round.dart';
@@ -152,6 +153,8 @@ Future<void> _start() async {
           ),
           // Songs come from YouTube (search, and the 15 s clips).
           musicRepositoryProvider.overrideWithValue(songs!),
+          // Synced lyrics from LRCLIB.
+          lyricsRepositoryProvider.overrideWithValue(LrclibLyrics()),
           songPlayerProvider.overrideWithValue(songs),
           // Memes from Reddit (and KLIPY with a key).
           memeRepositoryProvider.overrideWithValue(WebMemes()),

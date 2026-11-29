@@ -170,7 +170,14 @@ class _RenderMarquee extends RenderProxyBox {
       shift = math.max(0, secs - VMarquee.rest) * VMarquee.speed;
     }
     if (line <= size.width + 0.5) {
-      context.paintChild(c, offset);
+      // It fits: just the first copy (the pair is laid out for scrolling;
+      // the second must not show beside it).
+      context.pushClipRect(
+        needsCompositing,
+        offset,
+        Offset.zero & size,
+        (context, offset) => context.paintChild(c, offset),
+      );
       return;
     }
     // Scrolling: the text fades out at both ends instead of being cut.

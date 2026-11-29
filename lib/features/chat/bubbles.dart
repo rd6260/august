@@ -21,13 +21,14 @@ import '../../data/providers.dart'
         Playback,
         playbackProvider,
         liveMomentProvider,
+        lyricsProvider,
         messagesProvider,
         momentCooldownProvider;
 import '../common/art.dart';
+import '../common/lyrics_view.dart';
 import '../common/video_frame.dart';
 import '../common/parts.dart';
 import '../common/sticker_view.dart';
-import '../common/toast.dart';
 import '../moments/moment_copy.dart';
 import 'reminder.dart';
 
@@ -39,6 +40,7 @@ class BubbleActions {
     this.onRetry,
     this.onOpenMedia,
     this.onPlayVoice,
+    this.onSeekVoice,
     this.onPlaySong,
     this.onCallBack,
     this.onReact,
@@ -50,6 +52,9 @@ class BubbleActions {
   final void Function(Message m)? onRetry;
   final void Function(Message m, int index)? onOpenMedia;
   final void Function(Message m)? onPlayVoice;
+
+  /// A tap or drag on a voice note's wave: go to [to] (0–1) of it.
+  final void Function(Message m, double to)? onSeekVoice;
   final void Function(Message m)? onPlaySong;
   final void Function(Message m)? onCallBack;
   final void Function(Message m, String emoji)? onReact;
@@ -455,6 +460,9 @@ class _Bubble extends StatelessWidget {
         m.body as VoiceBody,
         playing: playing,
         onPlay: () => actions.onPlayVoice?.call(m),
+        onSeek: actions.onSeekVoice == null
+            ? null
+            : (to) => actions.onSeekVoice!(m, to),
       ),
       MusicBody() => _Music(
         m,
@@ -740,7 +748,12 @@ class _ReactionChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(r.emoji, style: const TextStyle(fontSize: 18, height: 1.25)),
+              // In the chip's own ink: a heart drawn as a plain glyph
+              // (some phones) shows black on your white chip, not white.
+              Text(
+                r.emoji,
+                style: TextStyle(fontSize: 18, height: 1.25, color: fg),
+              ),
               if (r.count > 1) ...[
                 const SizedBox(width: 4),
                 Text(
@@ -1390,16 +1403,39 @@ class _RoundVideoState extends State<_RoundVideo> {
   }
 }
 
-class _Voice extends StatelessWidget {
-  const _Voice(this.m, this.v, {required this.playing, required this.onPlay});
+class _Voice extends StatefulWidget {
+  const _Voice(
+    this.m,
+    this.v, {
+    required this.playing,
+    required this.onPlay,
+    this.onSeek,
+  });
 
   final Message m;
   final VoiceBody v;
   final bool playing;
   final VoidCallback onPlay;
 
+  /// Let go on the wave (after a tap or a drag): there, 0–1.
+  final ValueChanged<double>? onSeek;
+
+  @override
+  State<_Voice> createState() => _VoiceState();
+}
+
+class _VoiceState extends State<_Voice> {
+  /// Where the finger is on the wave, 0–1, while it's down: the wave and
+  /// time show it; the note only moves there when it's let go.
+  double? _drag;
+
+  Message get m => widget.m;
+  VoiceBody get v => widget.v;
+
   @override
   Widget build(BuildContext context) {
+    final onSeek = widget.onSeek;
+    final drag = _drag;
     return SizedBox(
       width: 252,
       child: Column(
@@ -1409,35 +1445,90 @@ class _Voice extends StatelessWidget {
           Row(
             children: [
               VCircleButton(
-                icon: playing ? VIcon.pause : VIcon.play,
+                icon: widget.playing ? VIcon.pause : VIcon.play,
                 size: 36,
-                onTap: onPlay,
+                onTap: widget.onPlay,
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: _Progress(
-                  m.id,
-                  playing: playing,
-                  builder: (p) => FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: WaveBars(v.wave, played: _share(p, v.length)),
-                  ),
+                // The wave is the seek bar: tap a point or drag along it.
+                // (Measured when touched: the bubble sizes itself to its
+                // content, which a LayoutBuilder can't be part of.)
+                child: Builder(
+                  builder: (context) {
+                    double at(Offset p) {
+                      final w = context.size?.width ?? 0;
+                      return w > 0 ? (p.dx / w).clamp(0.0, 1.0) : 0;
+                    }
+
+                    void go(double to) {
+                      setState(() => _drag = null);
+                      onSeek?.call(to);
+                    }
+
+                    return Semantics(
+                      slider: true,
+                      label: 'Voice note position',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapUp: onSeek == null
+                            ? null
+                            : (d) => go(at(d.localPosition)),
+                        onHorizontalDragStart: onSeek == null
+                            ? null
+                            : (d) =>
+                                  setState(() => _drag = at(d.localPosition)),
+                        onHorizontalDragUpdate: onSeek == null
+                            ? null
+                            : (d) =>
+                                  setState(() => _drag = at(d.localPosition)),
+                        onHorizontalDragEnd: onSeek == null
+                            ? null
+                            : (_) => go(_drag ?? 0),
+                        onHorizontalDragCancel: () =>
+                            setState(() => _drag = null),
+                        child: SizedBox(
+                          height: 36,
+                          child: drag != null
+                              ? FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: WaveBars(v.wave, played: drag),
+                                )
+                              : _Progress(
+                                  m.id,
+                                  playing: widget.playing,
+                                  builder: (p) => FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: WaveBars(
+                                      v.wave,
+                                      played: _share(p, v.length),
+                                    ),
+                                  ),
+                                ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
               const SizedBox(width: 10),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  // Counts up while it plays.
-                  _Progress(
-                    m.id,
-                    playing: playing,
-                    builder: (p) => Text(
-                      mss(p == null ? v.length : p.elapsed),
-                      style: VText.doto(13),
+                  // Counts up while it plays; while dragged, where it'd go.
+                  if (drag != null)
+                    Text(mss(v.length * drag), style: VText.doto(13))
+                  else
+                    _Progress(
+                      m.id,
+                      playing: widget.playing,
+                      builder: (p) => Text(
+                        mss(p == null ? v.length : p.now(v.length)),
+                        style: VText.doto(13),
+                      ),
                     ),
-                  ),
                   const SizedBox(height: 3),
                   Opacity(
                     opacity: v.played || m.fromMe ? 0 : 1,
@@ -1547,6 +1638,9 @@ class _Music extends StatelessWidget {
                   ),
                 ],
               ),
+              // Playing: the line being sung, crossfading as it moves on.
+              if (p != null && !loading)
+                _SungLine(song: b.song, at: b.start + p.now(_clip)),
               const SizedBox(height: 10),
               VBar(value: _share(p, _clip), height: 4),
               const SizedBox(height: 6),
@@ -1584,13 +1678,39 @@ class _Music extends StatelessWidget {
 }
 
 /// How far through [length] playback is (0 when it isn't playing).
-double _share(Playback? p, Duration length) =>
-    p == null || length == Duration.zero
-    ? 0
-    : (p.elapsed.inMilliseconds / length.inMilliseconds).clamp(0.0, 1.0);
+/// How far through [p] is, 0–1: of its real length once the player knows
+/// it (a voice note's file), else of [length].
+double _share(Playback? p, Duration length) {
+  if (p == null) return 0;
+  final total = p.total ?? length;
+  if (total == Duration.zero) return 0;
+  return (p.now(total).inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0);
+}
+
+/// The line of [song] being sung at [at], under a playing song clip; a
+/// new one slides up and fades in over the last. Nothing when the song
+/// has no synced lyrics (or they're still being found).
+class _SungLine extends ConsumerWidget {
+  const _SungLine({required this.song, required this.at});
+
+  final Song song;
+  final Duration at;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lyrics = ref.watch(lyricsProvider(song)).value;
+    if (lyrics == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: LyricsView(lyrics, at: at, size: 13.5, align: TextAlign.left),
+    );
+  }
+}
 
 /// Rebuilds [builder] with the chat's playback while [id] is the one
-/// playing (null otherwise), so only the playing bubble redraws as it goes.
+/// playing (null otherwise), so only the playing bubble redraws as it goes:
+/// every frame, so the progress glides between the player's few reports
+/// a second ([Playback.now]).
 class _Progress extends StatelessWidget {
   const _Progress(this.id, {required this.playing, required this.builder});
 
@@ -1604,10 +1724,36 @@ class _Progress extends StatelessWidget {
     return Consumer(
       builder: (context, ref, _) {
         final p = ref.watch(playbackProvider);
-        return builder(p?.id == id ? p : null);
+        final mine = p?.id == id ? p : null;
+        if (mine == null || mine.loading) return builder(mine);
+        return _EveryFrame(builder: () => builder(mine));
       },
     );
   }
+}
+
+/// Builds [builder] again on every frame while it's on screen.
+class _EveryFrame extends StatefulWidget {
+  const _EveryFrame({required this.builder});
+
+  final Widget Function() builder;
+
+  @override
+  State<_EveryFrame> createState() => _EveryFrameState();
+}
+
+class _EveryFrameState extends State<_EveryFrame>
+    with SingleTickerProviderStateMixin {
+  late final _ticker = createTicker((_) => setState(() {}))..start();
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder();
 }
 
 class _MemeContent extends StatelessWidget {
@@ -1807,11 +1953,8 @@ class _MomentCardState extends ConsumerState<_MomentCard>
       unawaited(HapticFeedback.mediumImpact());
       _close();
     } else {
+      // Still cooling down: a firm buzz says so (no toast).
       unawaited(HapticFeedback.heavyImpact());
-      showToast(
-        context,
-        '${reply.label} again in ${cd.left(reply).inSeconds + 1}s',
-      );
     }
   }
 

@@ -278,7 +278,9 @@ class ChatPageState extends ConsumerState<ChatPage> {
     }
   }
 
-  void _play(Message m, Duration length) {
+  /// Plays (or, tapped again, stops) a voice note or song clip; [from]
+  /// starts a voice note part-way (a tap or drag on its wave).
+  void _play(Message m, Duration length, {Duration from = Duration.zero}) {
     _playTimer?.cancel();
     final playback = ref.read(playbackProvider.notifier);
     final songs = ref.read(songPlayerProvider);
@@ -291,7 +293,7 @@ class ChatPageState extends ConsumerState<ChatPage> {
     // Whatever else was playing stops first.
     if (songs != null) unawaited(songs.stop());
     if (voice != null) unawaited(voice.stopPlaying());
-    final again = _playing == m.id;
+    final again = _playing == m.id && from == Duration.zero;
     if (_playing != null) playback.stop(_playing!);
     if (again) {
       setState(() => _playing = null);
@@ -301,7 +303,8 @@ class ChatPageState extends ConsumerState<ChatPage> {
     if (m.body is VoiceBody && !m.fromMe) _messages.played(m.id);
     // A song finds and loads its stream before any sound: show that.
     playback.start(m.id, loading: song);
-    void tick(Duration e) => playback.tick(m.id, e);
+    void tick(Duration e, [Duration? total]) =>
+        playback.tick(m.id, e, total: total);
     void done() {
       playback.stop(m.id);
       if (mounted && _playing == m.id) setState(() => _playing = null);
@@ -314,20 +317,48 @@ class ChatPageState extends ConsumerState<ChatPage> {
     }
     if (voice != null && file != null) {
       // A real recording: the bubble follows the player.
-      unawaited(voice.play(file, onTick: tick, onDone: done));
+      unawaited(voice.play(file, from: from, onTick: tick, onDone: done));
+      return;
+    }
+    if (m.body is VoiceBody && file == null && voice != null) {
+      // Theirs, still coming down: nothing to play yet.
+      done();
+      showToast(context, "It's still downloading");
       return;
     }
     // The mock: a clock stands in, after a short load for songs.
     final load = song ? 8 : 0; // ticks
+    // A voice note shows where it starts at once; a song shows "loading".
+    if (!song) tick(from, length);
     _playTimer = Timer.periodic(const Duration(milliseconds: 100), (t) {
-      final e = Duration(milliseconds: (t.tick - load) * 100);
+      final e = from + Duration(milliseconds: (t.tick - load) * 100);
       if (e >= length) {
         t.cancel();
+        tick(length, length);
         done();
       } else if (!e.isNegative) {
-        tick(e);
+        tick(e, length);
       }
     });
+  }
+
+  /// A tap or drag on a voice note's wave: [to] of the way through.
+  void _seekVoice(Message m, double to) {
+    final v = m.body as VoiceBody;
+    final p = ref.read(playbackProvider);
+    final total = (p?.id == m.id ? p?.total : null) ?? v.length;
+    final at = total * to.clamp(0.0, 1.0);
+    final voice = ref.read(voiceProvider);
+    if (_playing == m.id && voice != null && v.path != null) {
+      unawaited(voice.seek(at));
+      ref
+          .read(playbackProvider.notifier)
+          .tick(m.id, at, total: total, seek: true);
+      return;
+    }
+    // Not playing (or the mock's clock): play from there.
+    if (_playing == m.id) _playing = null;
+    _play(m, v.length, from: at);
   }
 
   Future<void> _poke({bool pick = false}) async {
@@ -338,15 +369,11 @@ class ChatPageState extends ConsumerState<ChatPage> {
         : VMoment.poke;
     if (m == null || !mounted) return;
     if (cd.send(m)) {
+      // Its card in the chat says it went: no toast.
       unawaited(HapticFeedback.mediumImpact());
-      showToast(
-        context,
-        '${m.emoji}  ${m.label} sent to $partner',
-        tint: m.color,
-      );
     } else {
+      // Still cooling down: a firm buzz says so (no toast).
       unawaited(HapticFeedback.heavyImpact());
-      showToast(context, '${m.label} again in ${cd.left(m).inSeconds + 1}s');
     }
   }
 
@@ -456,6 +483,7 @@ class ChatPageState extends ConsumerState<ChatPage> {
       onReact: (m, e) => _messages.react(m.id, e),
       onQuote: _goToQuoted,
       onPlayVoice: (m) => _play(m, (m.body as VoiceBody).length),
+      onSeekVoice: _seekVoice,
       onPlaySong: (m) => _play(m, const Duration(seconds: 15)),
       onOpenMedia: (m, i) => hooks.openMedia(
         context,

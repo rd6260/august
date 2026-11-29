@@ -8,6 +8,7 @@ import '../core/theme/v_colors.dart';
 import '../mock/mock_data.dart';
 import '../mock/mock_repositories.dart';
 import 'chat_theme.dart';
+import 'lyrics.dart';
 import 'models.dart';
 import 'repositories.dart';
 import 'session.dart';
@@ -38,6 +39,15 @@ final reactionRepositoryProvider = Provider<ReactionRepository>(
 
 final memeRepositoryProvider = Provider<MemeRepository>(
   (ref) => MockMemeRepository(),
+);
+
+final lyricsRepositoryProvider = Provider<LyricsRepository>(
+  (ref) => MockLyricsRepository(),
+);
+
+/// A song's synced lyrics (null when there are none), fetched once.
+final lyricsProvider = FutureProvider.family<Lyrics?, Song>(
+  (ref, s) => ref.read(lyricsRepositoryProvider).find(s),
 );
 
 final musicRepositoryProvider = Provider<MusicRepository>(
@@ -79,13 +89,18 @@ abstract interface class Voice {
   /// Stops and throws the recording away.
   Future<void> cancel();
 
-  /// Plays [path]; [onTick] gives how far in it is while it plays, and
-  /// [onDone] runs when it ends or is stopped.
+  /// Plays [path] from [from]; [onTick] gives how far in it is, and how
+  /// long it really is, while it plays, and [onDone] runs when it ends or
+  /// is stopped (never for a play that another has replaced).
   Future<void> play(
     String path, {
-    void Function(Duration elapsed)? onTick,
+    Duration from = Duration.zero,
+    void Function(Duration elapsed, Duration total)? onTick,
     void Function()? onDone,
   });
+
+  /// Moves the playing note to [to].
+  Future<void> seek(Duration to);
 
   Future<void> stopPlaying();
 }
@@ -113,11 +128,41 @@ final songPlayerProvider = Provider<SongPlayer?>((ref) => null);
 /// What is playing in the chat (a voice note or a song clip): which
 /// message, whether it is still loading, and how far in it is.
 class Playback {
-  const Playback(this.id, {this.loading = false, this.elapsed = Duration.zero});
+  const Playback(
+    this.id, {
+    this.loading = false,
+    this.elapsed = Duration.zero,
+    this.total,
+    this.at,
+  });
 
   final String id;
   final bool loading;
   final Duration elapsed;
+
+  /// How long it really is (a voice note's file), once known.
+  final Duration? total;
+
+  /// When [elapsed] was true: between ticks it has gone on by the time
+  /// since ([now]).
+  final DateTime? at;
+
+  /// How far in it is now, carried on from the last tick (players report
+  /// a few times a second; this moves every frame), never past [total].
+  Duration now([Duration? cap]) {
+    // Carried on at most a little past the last tick: if the sound stalls
+    // (starting, buffering), so does the bar, rather than running ahead
+    // and being pulled back.
+    final since = at == null || loading
+        ? Duration.zero
+        : _min(DateTime.now().difference(at!), _ahead);
+    final e = elapsed + since;
+    final end = total ?? cap;
+    return end != null && e > end ? end : e;
+  }
+
+  static const _ahead = Duration(milliseconds: 350);
+  static Duration _min(Duration a, Duration b) => a < b ? a : b;
 }
 
 final playbackProvider = NotifierProvider<PlaybackNotifier, Playback?>(
@@ -131,8 +176,35 @@ class PlaybackNotifier extends Notifier<Playback?> {
   void start(String id, {bool loading = false}) =>
       state = Playback(id, loading: loading);
 
-  void tick(String id, Duration elapsed) {
-    if (state?.id == id) state = Playback(id, elapsed: elapsed);
+  /// [id] is [elapsed] in, of [total] when that's known (the file's real
+  /// length). Stamped with now, so the bubble can move smoothly between
+  /// ticks.
+  void tick(String id, Duration elapsed, {Duration? total, bool seek = false}) {
+    final was = state;
+    if (was?.id != id) return;
+    // Never a small step back (a player's report lagging what's drawn):
+    // only a seek moves it backwards.
+    final drawn = was!.now(total ?? was.total);
+    final back = drawn - elapsed;
+    final keep =
+        !seek &&
+        back > Duration.zero &&
+        back < const Duration(milliseconds: 600);
+    // Kept: as it was (its own stamp, so a stalled sound holds the bar
+    // at most a moment past its last real report).
+    state = keep
+        ? Playback(
+            id,
+            elapsed: was.elapsed,
+            total: total ?? was.total,
+            at: was.at,
+          )
+        : Playback(
+            id,
+            elapsed: elapsed,
+            total: total ?? was.total,
+            at: DateTime.now(),
+          );
   }
 
   void stop(String id) {
@@ -151,6 +223,9 @@ abstract interface class RoundCamera {
 
   /// Stops and throws the recording away.
   Future<void> close();
+
+  /// Switches between the front and back camera, still recording.
+  Future<void> flip();
 }
 
 final roundCameraProvider = Provider<RoundCamera?>((ref) => null);

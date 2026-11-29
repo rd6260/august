@@ -1,5 +1,6 @@
 import '../core/theme/v_colors.dart';
 import 'chat_theme.dart';
+import 'lyrics.dart';
 import 'models.dart';
 
 /// Every source of data the screens read. Phase 3 backs each with a mock
@@ -242,6 +243,11 @@ abstract interface class MemeRepository {
 
 abstract interface class MusicRepository {
   Future<List<Song>> search(String query);
+}
+
+/// Synced lyrics for a song, when there are any.
+abstract interface class LyricsRepository {
+  Future<Lyrics?> find(Song song);
 }
 
 abstract interface class StorageRepository {

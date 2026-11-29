@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../data/chat_theme.dart';
 import '../data/models.dart';
+import '../data/lyrics.dart';
 import '../data/repositories.dart';
 import 'mock_data.dart';
 
@@ -309,4 +310,24 @@ class MockReactionRepository implements ReactionRepository {
 
   @override
   void save(List<String> recent) => _recent = recent;
+}
+
+/// Stand-in synced lyrics: a line every four seconds, for any song.
+class MockLyricsRepository implements LyricsRepository {
+  static const _words = [
+    'Golden hour on the water',
+    'you laugh and the whole sky turns',
+    'I keep the sound of it',
+    'somewhere I can find it',
+    'Sienna, stay a little',
+    'the evening is still young',
+    'we can let the night come slow',
+    'and say the things we mean',
+  ];
+
+  @override
+  Future<Lyrics?> find(Song song) async => Lyrics([
+    for (var i = 0; i * 4 < song.length.inSeconds; i++)
+      LyricLine(Duration(seconds: i * 4), _words[i % _words.length]),
+  ]);
 }

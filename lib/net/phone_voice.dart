@@ -42,26 +42,50 @@ class PhoneVoice implements Voice {
   @override
   Future<void> cancel() => _recorder.cancel();
 
+  /// Which play is current: whatever an older one left running (a late
+  /// stop, a position from the last play) is ignored.
+  var _turn = 0;
+
   @override
   Future<void> play(
     String path, {
-    void Function(Duration elapsed)? onTick,
+    Duration from = Duration.zero,
+    void Function(Duration elapsed, Duration total)? onTick,
     void Function()? onDone,
   }) async {
-    await stopPlaying();
-    final player = _player ??= AudioPlayer();
-    _onDone = onDone;
+    final turn = ++_turn;
+    // The one before ends quietly (its own onDone, never this one's).
+    final before = _onDone;
+    _onDone = null;
     await _state?.cancel();
-    _state = player.playerStateStream.listen((s) {
-      if (s.processingState == ProcessingState.completed) _done();
-    });
     await _position?.cancel();
-    _position = player.positionStream.listen((p) {
-      if (player.playing) onTick?.call(p);
+    _state = null;
+    _position = null;
+    before?.call();
+    final player = _player ??= AudioPlayer();
+    await player.stop();
+    if (turn != _turn) return;
+    final total = await player.setFilePath(path) ?? Duration.zero;
+    if (turn != _turn) return;
+    if (from > Duration.zero) await player.seek(from);
+    if (turn != _turn) return;
+    _onDone = onDone;
+    _state = player.playerStateStream.listen((s) {
+      if (turn == _turn && s.processingState == ProcessingState.completed) {
+        // The end, exactly: no jump from the last position to done.
+        onTick?.call(total, total);
+        _done();
+      }
     });
-    await player.setFilePath(path);
+    _position = player.positionStream.listen((p) {
+      if (turn == _turn && player.playing) onTick?.call(p, total);
+    });
+    onTick?.call(from, total);
     unawaited(player.play());
   }
+
+  @override
+  Future<void> seek(Duration to) async => _player?.seek(to);
 
   void _done() {
     final f = _onDone;
@@ -71,9 +95,17 @@ class PhoneVoice implements Voice {
 
   @override
   Future<void> stopPlaying() async {
-    await _position?.cancel();
+    // Taken now: a play started while this waits keeps its own.
+    final turn = ++_turn;
+    final f = _onDone;
+    _onDone = null;
+    final state = _state;
+    final position = _position;
+    _state = null;
     _position = null;
-    await _player?.stop();
-    _done();
+    await state?.cancel();
+    await position?.cancel();
+    if (turn == _turn) await _player?.stop();
+    f?.call();
   }
 }

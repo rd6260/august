@@ -50,6 +50,24 @@ class PhoneRound implements RoundCamera {
     return kept.path;
   }
 
+  /// Front to back and back again, mid-recording: the same video goes on
+  /// (the recording is persistent, so changing lens doesn't end it).
+  @override
+  Future<void> flip() async {
+    try {
+      await _opening;
+    } on Object {
+      return;
+    }
+    final c = _c;
+    if (c == null) return;
+    final cameras = await availableCameras();
+    final now = c.description.lensDirection;
+    final other = cameras.where((x) => x.lensDirection != now).firstOrNull;
+    if (other == null) return;
+    await c.setDescription(other);
+  }
+
   @override
   Future<void> close() async {
     try {

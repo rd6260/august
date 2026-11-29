@@ -72,12 +72,12 @@ void main() {
     await t.enterText(find.byType(EditableText).last, 'sienna');
     await frames(t, 1000);
     await t.tap(find.text('Sienna').first);
-    await frames(t);
-    expect(find.text('0:41'), findsOneWidget);
-    expect(find.text('0:56'), findsOneWidget);
-    // The preview loads (spinner), then counts through the clip.
-    await t.tap(find.bySemanticsLabel('Play preview'));
-    await t.pump(const Duration(milliseconds: 300));
+    // It plays as it opens: the preview loads (spinner), then counts
+    // through the clip.
+    for (var i = 0; i < 6; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('0:41 – 0:56'), findsOneWidget);
     expect(find.byType(VSpinner), findsOneWidget);
     expect(find.textContaining('Loading the song'), findsOneWidget);
     await frames(t, 2600);
