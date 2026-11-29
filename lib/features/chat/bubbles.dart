@@ -20,6 +20,7 @@ import '../../data/providers.dart'
         Playback,
         playbackProvider,
         liveMomentProvider,
+        messagesProvider,
         momentCooldownProvider;
 import '../common/art.dart';
 import '../common/video_frame.dart';
@@ -40,6 +41,7 @@ class BubbleActions {
     this.onPlaySong,
     this.onCallBack,
     this.onReact,
+    this.onQuote,
   });
 
   final void Function(Message m)? onLongPress;
@@ -50,7 +52,14 @@ class BubbleActions {
   final void Function(Message m)? onPlaySong;
   final void Function(Message m)? onCallBack;
   final void Function(Message m, String emoji)? onReact;
+
+  /// The reply quote in [m] was tapped: go back to the message it quotes.
+  final void Function(Message m)? onQuote;
 }
+
+/// The message the chat has just gone back to (a tapped reply quote): it
+/// lights up for a moment, so the eye finds it.
+final flashedMessage = ValueNotifier<String?>(null);
 
 /// Where a message is drawn on screen: its bubble, and the reaction chips
 /// tucked under it if it has any, in screen coordinates.
@@ -134,7 +143,12 @@ class MessageView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = message;
-    if (m.centred) return Center(child: _Centred(m, partner, actions));
+    if (m.centred) {
+      return _Flash(
+        id: m.id,
+        child: Center(child: _Centred(m, partner, actions)),
+      );
+    }
     final width = MediaQuery.sizeOf(context).width;
     final bare = switch (m.body) {
       StickerBody(:final sticker) => _StickerMessage(m, sticker),
@@ -161,7 +175,14 @@ class MessageView extends StatelessWidget {
             children: [
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
-                child: _QuoteView(m.reply!, partner: partner, onInk: true),
+                child: _QuoteView(
+                  m.reply!,
+                  partner: partner,
+                  onInk: true,
+                  onTap: actions.onQuote == null
+                      ? null
+                      : () => actions.onQuote!(m),
+                ),
               ),
               bare,
             ],
@@ -185,49 +206,129 @@ class MessageView extends StatelessWidget {
       }
       ..soft = bare is! _Bubble && bare is! _RoundVideo;
 
-    return _SwipeToReply(
-      onReply: actions.onReply == null ? null : () => actions.onReply!(m),
-      child: GestureDetector(
-        onLongPress: actions.onLongPress == null
-            ? null
-            : () {
-                HapticFeedback.mediumImpact();
-                actions.onLongPress!(m);
-              },
-        child: Align(
-          alignment: m.fromMe ? Alignment.centerRight : Alignment.centerLeft,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: width * 0.78),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                if (failed) ...[
-                  VPill(
-                    'Retry',
-                    leading: const VIconView(VIcon.warning, size: 14),
-                    onTap: () => actions.onRetry?.call(m),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                Flexible(
-                  child: _WithReactions(
-                    message: m,
-                    onReact: actions.onReact,
-                    onChips: (c) => drawn.chips = c,
-                    child: Builder(
-                      builder: (c) {
-                        drawn.bubble = c;
-                        return content;
-                      },
+    return _Flash(
+      id: m.id,
+      child: _SwipeToReply(
+        onReply: actions.onReply == null ? null : () => actions.onReply!(m),
+        child: GestureDetector(
+          onLongPress: actions.onLongPress == null
+              ? null
+              : () {
+                  HapticFeedback.mediumImpact();
+                  actions.onLongPress!(m);
+                },
+          child: Align(
+            alignment: m.fromMe ? Alignment.centerRight : Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: width * 0.78),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (failed) ...[
+                    VPill(
+                      'Retry',
+                      leading: const VIconView(VIcon.warning, size: 14),
+                      onTap: () => actions.onRetry?.call(m),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Flexible(
+                    child: _WithReactions(
+                      message: m,
+                      onReact: actions.onReact,
+                      onChips: (c) => drawn.chips = c,
+                      child: Builder(
+                        builder: (c) {
+                          drawn.bubble = c;
+                          return content;
+                        },
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Lights the whole row of message [id] for a moment when the chat goes
+/// back to it ([flashedMessage]): a soft band in the ink, in and out.
+class _Flash extends StatefulWidget {
+  const _Flash({required this.id, required this.child});
+
+  final String id;
+  final Widget child;
+
+  @override
+  State<_Flash> createState() => _FlashState();
+}
+
+class _FlashState extends State<_Flash> with SingleTickerProviderStateMixin {
+  late final _t = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    flashedMessage.addListener(_check);
+    _check();
+  }
+
+  void _check() {
+    if (flashedMessage.value == widget.id) _t.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    flashedMessage.removeListener(_check);
+    _t.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = VInk.of(context);
+    return AnimatedBuilder(
+      animation: _t,
+      builder: (context, child) {
+        // Quickly up, held, then slowly away.
+        final v = _t.value;
+        final a = v < 0.15
+            ? v / 0.15
+            : v < 0.45
+            ? 1.0
+            : 1 - Curves.easeOut.transform((v - 0.45) / 0.55);
+        // A band across the chat, a little taller than the message. Always
+        // in the tree, so lighting up doesn't rebuild the message under it.
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned(
+              // Edge to edge: out past the chat's 14 pt side padding.
+              left: -14,
+              right: -14,
+              top: -8,
+              bottom: -8,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: ink.withValues(alpha: 0.12 * a.clamp(0.0, 1.0)),
+                  ),
+                ),
+              ),
+            ),
+            child!,
+          ],
+        );
+      },
+      child: widget.child,
     );
   }
 }
@@ -303,7 +404,14 @@ class _Bubble extends StatelessWidget {
                   padding: _media
                       ? const EdgeInsets.fromLTRB(4, 4, 4, 6)
                       : const EdgeInsets.only(bottom: 6),
-                  child: _QuoteView(m.reply!, partner: partner, onInk: !failed),
+                  child: _QuoteView(
+                    m.reply!,
+                    partner: partner,
+                    onInk: !failed,
+                    onTap: actions.onQuote == null
+                        ? null
+                        : () => actions.onQuote!(m),
+                  ),
                 ),
               _content(context),
             ],
@@ -427,19 +535,44 @@ class _EmojiOnly extends StatelessWidget {
 }
 
 /// The reply quote at the top of a bubble (B2).
-class _QuoteView extends StatelessWidget {
-  const _QuoteView(this.q, {required this.partner, required this.onInk});
+class _QuoteView extends ConsumerWidget {
+  const _QuoteView(
+    this.q, {
+    required this.partner,
+    required this.onInk,
+    this.onTap,
+  });
 
   final Quote q;
   final String partner;
+
+  /// Goes back to the quoted message.
+  final VoidCallback? onTap;
 
   /// Inside your ink-filled bubble: drawn on a paper card.
   final bool onInk;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final ink = VInk.of(context);
-    final Widget thumb = q.art != null
+    // A sticker shows itself: this phone's own copy of the quoted message
+    // first (a received one has its picture by now), else the quote's.
+    final sticker =
+        ref.watch(
+          messagesProvider.select((all) {
+            if (q.id == null) return null;
+            for (final m in all) {
+              if (m.id == q.id && m.body is StickerBody) {
+                return (m.body as StickerBody).sticker;
+              }
+            }
+            return null;
+          }),
+        ) ??
+        q.sticker;
+    final Widget thumb = sticker != null
+        ? StickerView(sticker, size: 34, border: 1.5, shadow: false)
+        : q.art != null
         ? ArtBox(
             art: q.art!,
             width: 32,
@@ -461,7 +594,7 @@ class _QuoteView extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        if (q.art != null || q.music == true) ...[
+        if (sticker != null || q.art != null || q.music == true) ...[
           thumb,
           const SizedBox(width: 8),
         ],
@@ -485,6 +618,16 @@ class _QuoteView extends StatelessWidget {
         ),
       ],
     );
+    final card = _card(context, ink, content);
+    if (onTap == null) return card;
+    return Semantics(
+      button: true,
+      label: 'Go to the message this replies to',
+      child: VTappable(onTap: onTap, child: card),
+    );
+  }
+
+  Widget _card(BuildContext context, Color ink, Widget content) {
     if (onInk) {
       // A paper card inside the ink bubble, in the bubble's own ink.
       return Container(

@@ -140,6 +140,60 @@ class ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
+  /// Goes back to the message [m] replies to: scrolled up to the middle of
+  /// the chat, and lit for a moment.
+  Future<void> _goToQuoted(Message m) async {
+    final q = m.reply;
+    if (q == null || !_scroll.hasClients) return;
+    final all = ref.read(messagesProvider);
+    final at = all.indexWhere((x) => x.id == m.id);
+    // Replies from before quotes carried an id: the latest earlier message
+    // that reads the same.
+    String? id = q.id != null && all.any((x) => x.id == q.id) ? q.id : null;
+    if (id == null) {
+      for (var i = (at < 0 ? all.length : at) - 1; i >= 0; i--) {
+        final x = all[i];
+        if (x.fromMe == q.fromMe && x.quote().text == q.text) {
+          id = x.id;
+          break;
+        }
+      }
+    }
+    if (id == null) {
+      showToast(context, "That message isn't here any more");
+      return;
+    }
+    // The list only builds what's near the screen: step back through it
+    // until the message has been drawn.
+    final view = MediaQuery.sizeOf(context).height;
+    for (var i = 0; i < 400 && spotOf(id) == null; i++) {
+      final p = _scroll.position;
+      if (p.pixels >= p.maxScrollExtent) break;
+      _scroll.jumpTo((p.pixels + view * 0.8).clamp(0, p.maxScrollExtent));
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_scroll.hasClients) return;
+    }
+    final spot = spotOf(id);
+    if (spot == null) return;
+    // The list is reversed: a larger offset moves messages down.
+    final mid =
+        (_clear.top + MediaQuery.sizeOf(context).height - _clear.bottom) / 2;
+    final p = _scroll.position;
+    final to = (p.pixels + mid - spot.bounds.center.dy).clamp(
+      p.minScrollExtent,
+      p.maxScrollExtent,
+    );
+    flashedMessage.value = null;
+    if (to != p.pixels) {
+      await _scroll.animateTo(
+        to,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+      );
+    }
+    if (mounted) flashedMessage.value = id;
+  }
+
   Future<void> _onLongPress(Message m) async {
     MessageSpot? locate() => spotOf(m.id);
     final body = m.body;
@@ -368,6 +422,7 @@ class ChatPageState extends ConsumerState<ChatPage> {
       onReply: session.decoy ? null : (m) => setState(() => _replyTo = m),
       onRetry: (m) => _messages.retry(m.id),
       onReact: (m, e) => _messages.react(m.id, e),
+      onQuote: _goToQuoted,
       onPlayVoice: (m) => _play(m, (m.body as VoiceBody).length),
       onPlaySong: (m) => _play(m, const Duration(seconds: 15)),
       onOpenMedia: (m, i) => hooks.openMedia(

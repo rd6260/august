@@ -17,6 +17,7 @@ import '../../core/widgets/v_surface.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart' show RoundCamera, Voice;
 import '../common/art.dart';
+import '../common/sticker_view.dart';
 import '../common/overlay.dart';
 import '../common/parts.dart';
 
@@ -694,6 +695,10 @@ class _ReplyBar extends StatelessWidget {
             const SizedBox(width: 10),
             Container(width: 2, height: 32, color: VInk.of(context)),
             const SizedBox(width: 8),
+            if (q.sticker case final s?) ...[
+              StickerView(s, size: 34, border: 1.5, shadow: false),
+              const SizedBox(width: 8),
+            ],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

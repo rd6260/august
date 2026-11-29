@@ -171,10 +171,15 @@ abstract final class Wire {
     'body': body(m.body, local: local),
     if (m.reply case final r?)
       'reply': {
+        'id': ?r.id,
         'fromMe': r.fromMe,
         'text': r.text,
         'art': ?r.art,
         'music': ?r.music,
+        // Kept on this phone only: the other phone draws the thumbnail
+        // from its own copy of the quoted message.
+        if (local && r.sticker != null)
+          'sticker': body(StickerBody(r.sticker!), local: true),
       },
   };
 
@@ -195,6 +200,11 @@ abstract final class Wire {
               text: reply['text'] as String,
               art: (reply['art'] as num?)?.toInt(),
               music: reply['music'] as bool?,
+              id: reply['id'] as String?,
+              sticker: switch (_map(reply['sticker'])) {
+                final j? => (toBody(j) as StickerBody).sticker,
+                null => null,
+              },
             ),
     );
   }

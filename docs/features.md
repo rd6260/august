@@ -44,7 +44,7 @@ Code: `features/onboarding/` (`onboarding_pages.dart`, `pair_card.dart`, `step_p
 | Type | Notes |
 | --- | --- |
 | Text | Links underlined. Emoji-only messages drop the bubble and grow |
-| Reply | A quote header with the quoted text, a media thumb or the song title |
+| Reply | A quote header with the quoted text, a media thumb or the song title. Tap it to go back to the quoted message: the chat scrolls it to the middle and lights a band across the chat behind it for a moment |
 | Reactions | Six quick emoji and more, shown as chips |
 | Photo | Single or a 2–4 grid with "+n". Shows its source while downloading: from the cloud, with a size |
 | Video | Thumbnail from the first frame, duration and play |

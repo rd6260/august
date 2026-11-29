@@ -253,6 +253,8 @@ class LocalStore {
               text: reply.text,
               art: reply.art,
               music: reply.music,
+              id: reply.id,
+              sticker: reply.sticker,
             ),
       delivery: switch (Delivery.values.byName(j['d'] as String)) {
         // Still pending when the app closed: it will be retried.

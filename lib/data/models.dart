@@ -521,7 +521,14 @@ class SystemBody extends Body {
 
 /// A short summary of a message, for reply quotes (B2).
 class Quote {
-  const Quote({required this.fromMe, required this.text, this.art, this.music});
+  const Quote({
+    required this.fromMe,
+    required this.text,
+    this.art,
+    this.music,
+    this.id,
+    this.sticker,
+  });
 
   final bool fromMe;
   final String text;
@@ -531,6 +538,13 @@ class Quote {
 
   /// The quoted message was a song.
   final bool? music;
+
+  /// The quoted message's id, to go back to it (null in replies made
+  /// before quotes carried it).
+  final String? id;
+
+  /// The quoted sticker, for its thumbnail.
+  final Sticker? sticker;
 }
 
 /// One message in the conversation.
@@ -582,6 +596,7 @@ class Message {
 
   /// A quote of this message for a reply.
   Quote quote() => Quote(
+    id: id,
     fromMe: fromMe,
     text: switch (body) {
       TextBody(:final text) => text,
@@ -603,6 +618,10 @@ class Message {
       _ => null,
     },
     music: body is MusicBody ? true : null,
+    sticker: switch (body) {
+      StickerBody(:final sticker) => sticker,
+      _ => null,
+    },
   );
 }
 
