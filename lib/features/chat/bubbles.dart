@@ -18,12 +18,10 @@ import '../../data/models.dart';
 import '../../data/providers.dart'
     show
         Playback,
-        pairingProvider,
         playbackProvider,
         liveMomentProvider,
         momentCooldownProvider;
 import '../common/art.dart';
-import '../common/avatar.dart';
 import '../common/video_frame.dart';
 import '../common/parts.dart';
 import '../common/sticker_view.dart';
@@ -1330,9 +1328,9 @@ class _StickerMessage extends StatelessWidget {
 }
 
 /// Moments, calls and system notes: centred pills (B10, B11, K5).
-/// A moment in the chat, as a message from whoever sent it: on their side
-/// (theirs by their avatar), shaped like their bubbles and filled with the
-/// moment's colour, its emoji, the word, and "Shruti sent a hug · 17:42".
+/// A moment in the chat, as a message from whoever sent it: on their side,
+/// shaped like their bubbles and filled with the moment's colour, its
+/// emoji, the word, and "Shruti sent a hug · 17:42".
 /// One of theirs that's just arrived is live for a few seconds (see
 /// [liveMomentProvider]): its emoji beats, and it carries the reply and
 /// Close, which fold away when it's done. It sits in the conversation like
@@ -1347,7 +1345,6 @@ class _MomentRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => _MomentCard(
     m: m,
     partner: partner,
-    from: m.fromMe ? null : ref.watch(pairingProvider).partner,
     live: !m.fromMe && ref.watch(liveMomentProvider)?.id == m.id,
   );
 }
@@ -1356,15 +1353,11 @@ class _MomentCard extends ConsumerStatefulWidget {
   const _MomentCard({
     required this.m,
     required this.partner,
-    required this.from,
     required this.live,
   });
 
   final Message m;
   final String partner;
-
-  /// Theirs: whose avatar it sits by. Null for yours.
-  final Person? from;
 
   /// Just arrived: beating, with the reply and Close.
   final bool live;
@@ -1443,7 +1436,6 @@ class _MomentCardState extends ConsumerState<_MomentCard>
   Widget build(BuildContext context) {
     final moment = _moment;
     final mine = widget.m.fromMe;
-    final from = widget.from;
     final says = moment.row(fromMe: mine, partner: widget.partner);
     // The sender's bubble shape: the tail corner on their side.
     final shape = BorderRadius.only(
@@ -1563,17 +1555,7 @@ class _MomentCardState extends ConsumerState<_MomentCard>
       label: '$says · ${hhmm(widget.m.at)}',
       child: Align(
         alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            if (from != null) ...[
-              Avatar(from, size: 30),
-              const SizedBox(width: 8),
-            ],
-            Flexible(child: card),
-          ],
-        ),
+        child: card,
       ),
     );
   }
