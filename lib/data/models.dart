@@ -372,8 +372,19 @@ class StickerPack {
   final List<Sticker> stickers;
 }
 
-/// What happened in a call row (K5).
-enum CallOutcome { answered, missed, noAnswer }
+/// What happened in a call row (K5). The row is in the chat from the
+/// moment the call starts: [ringing], then [live] once it connects, and
+/// written over in place with how it ended.
+enum CallOutcome {
+  answered,
+  missed,
+  noAnswer,
+  ringing,
+  live;
+
+  /// Still going (ringing or on): not how it ended yet.
+  bool get going => this == ringing || this == live;
+}
 
 /// A reaction on a message: the emoji and who reacted.
 class Reaction {

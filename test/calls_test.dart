@@ -54,11 +54,31 @@ void main() {
     await t.tap(find.bySemanticsLabel('Voice call'));
     await frames(t);
     expect(find.text('Ringing…'), findsOneWidget);
+    // In the chat from the start, not once it's over.
+    final id = c.read(messagesProvider).last.id;
+    expect(
+      (c.read(messagesProvider).last.body as CallBody).outcome,
+      CallOutcome.ringing,
+    );
     await frames(t, 4500);
     expect(find.text('Direct, phone to phone · encrypted'), findsOneWidget);
+    expect(
+      (c.read(messagesProvider).last.body as CallBody).outcome,
+      CallOutcome.live,
+    );
     await t.tap(find.bySemanticsLabel('End'));
     await frames(t);
-    final row = c.read(messagesProvider).last.body as CallBody;
+    expect(
+      c
+          .read(messagesProvider)
+          .where(
+            (m) => m.body is CallBody && (m.body as CallBody).outcome.going,
+          ),
+      isEmpty,
+    );
+    final last = c.read(messagesProvider).last;
+    expect(last.id, id);
+    final row = last.body as CallBody;
     expect(row.outcome, CallOutcome.answered);
     expect(row.length, greaterThan(Duration.zero));
     expect(t.takeException(), isNull);
@@ -122,10 +142,15 @@ void main() {
     await t.tap(find.bySemanticsLabel('End'));
     await frames(t);
     expect(c.read(callSessionProvider), isNull);
-    expect(
-      (c.read(messagesProvider).last.body as CallBody).outcome,
-      CallOutcome.answered,
+    // The call's row stays where the call started, above what was said
+    // during it.
+    final ms = c.read(messagesProvider);
+    final call = ms.lastIndexWhere((m) => m.body is CallBody);
+    final said = ms.indexWhere(
+      (m) => m.body is TextBody && (m.body as TextBody).text == 'still on',
     );
+    expect((ms[call].body as CallBody).outcome, CallOutcome.answered);
+    expect(call, lessThan(said));
     expect(t.takeException(), isNull);
     await close(t);
   });

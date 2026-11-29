@@ -2118,6 +2118,25 @@ class _Centred extends StatelessWidget {
         final icon = video ? VIcon.video : VIcon.phone;
         final kind = video ? 'video call' : 'voice call';
         return switch (outcome) {
+          CallOutcome.ringing || CallOutcome.live => SystemPill(
+            radius: 16,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                VIconView(icon, size: 16),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(switch ((outcome, m.fromMe)) {
+                    (CallOutcome.live, _) =>
+                      '${video ? 'Video' : 'Voice'} call · on now · $time',
+                    (_, true) => 'Calling $partner… · $time',
+                    _ => '$partner is calling… · $time',
+                  }),
+                ),
+              ],
+            ),
+          ),
           CallOutcome.answered => SystemPill(
             radius: 16,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),

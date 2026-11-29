@@ -162,8 +162,11 @@ class NeonCalls implements CallLink {
   }
 
   @override
-  Future<void> dial({required bool video}) async {
-    _id = NeonChatRepository.uuid();
+  String? get callId => _id ?? _ringing?.id;
+
+  @override
+  Future<void> dial({required bool video, required String id}) async {
+    _id = id;
     _video = video;
     _connected = false;
     _say(const CallUpdate(CallPhase.ringing));

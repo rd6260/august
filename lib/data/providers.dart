@@ -248,8 +248,11 @@ class CallUpdate {
 abstract interface class CallLink {
   Stream<CallUpdate> get updates;
 
-  /// Calls the partner.
-  Future<void> dial({required bool video});
+  /// Calls the partner; [id] names the call, and its row in the chat.
+  Future<void> dial({required bool video, required String id});
+
+  /// The call on now or ringing in, if any.
+  String? get callId;
 
   /// Picks up the call that's ringing.
   Future<void> answer();
@@ -303,9 +306,11 @@ class AudioOut {
 /// The call going on now (or ringing), wherever you are in the app: it
 /// fills the screen, or shrinks to an island while you do other things.
 class CallSession {
-  CallSession({required this.video, required this.incoming})
+  CallSession({required this.id, required this.video, required this.incoming})
     : done = Completer<CallBody?>();
 
+  /// The call's id, and its row's in the chat.
+  final String id;
   final bool video;
   final bool incoming;
 
@@ -322,9 +327,13 @@ class CallSessions extends Notifier<CallSession?> {
   CallSession? build() => null;
 
   /// Starts one; null when a call is on already.
-  CallSession? start({required bool video, required bool incoming}) {
+  CallSession? start({
+    required String id,
+    required bool video,
+    required bool incoming,
+  }) {
     if (state != null) return null;
-    return state = CallSession(video: video, incoming: incoming);
+    return state = CallSession(id: id, video: video, incoming: incoming);
   }
 
   /// It ended, with its row (null: nothing to write).
@@ -554,13 +563,32 @@ class MessagesNotifier extends Notifier<List<Message>> {
     _sub = repo.events.listen(_on);
     ref.onDispose(() => _sub?.cancel());
     listenSelf((_, next) => repo.store(next));
-    return repo.history();
+    return [for (final m in repo.history()) _settled(m)];
   }
+
+  /// A call row left going by an August that closed mid-call: it's over.
+  static Message _settled(Message m) => switch (m.body) {
+    CallBody(:final video, :final outcome) when outcome.going => m.copyWith(
+      body: CallBody(
+        video: video,
+        outcome: outcome == CallOutcome.live
+            ? CallOutcome.answered
+            : m.fromMe
+            ? CallOutcome.noAnswer
+            : CallOutcome.missed,
+      ),
+    ),
+    _ => m,
+  };
 
   void _on(ChatEvent e) {
     switch (e) {
       case Incoming(:final message):
-        state = [...state, message];
+        // A call's row, here already from when it started: written over
+        // in place.
+        state = state.any((m) => m.id == message.id)
+            ? [for (final m in state) m.id == message.id ? message : m]
+            : [...state, message];
         // A moment from them, just sent: its row opens as a card. One
         // caught up on later (from history, or after a long sleep) doesn't.
         if (message.body is MomentBody &&
@@ -746,6 +774,36 @@ class MessagesNotifier extends Notifier<List<Message>> {
     state = [...state, m];
     ref.read(chatRepositoryProvider).send(m);
     return m;
+  }
+
+  /// The row of call [id], in the chat from the moment it starts, now
+  /// [body]: added the first time, written over in place after (where it
+  /// started, whatever came since). Once it has ended (here, or by your
+  /// person's row for it arriving first), it stays as it is.
+  /// [send] sends it to your person as it is now.
+  void callRow(
+    String id,
+    CallBody body, {
+    required bool fromMe,
+    bool send = false,
+  }) {
+    final had = state.where((m) => m.id == id).firstOrNull;
+    if (had case Message(body: CallBody(:final outcome)) when !outcome.going) {
+      return;
+    }
+    final m = had == null
+        ? Message(
+            id: id,
+            fromMe: fromMe,
+            at: DateTime.now(),
+            body: body,
+            delivery: Delivery.pending,
+          )
+        : had.copyWith(body: body, delivery: send ? Delivery.pending : null);
+    state = had == null
+        ? [...state, m]
+        : [for (final x in state) x.id == id ? m : x];
+    if (send) ref.read(chatRepositoryProvider).send(m);
   }
 
   /// Deletes photos and videos ([media] ids, by message id) from this

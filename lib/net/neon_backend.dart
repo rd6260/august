@@ -648,7 +648,15 @@ class NeonChatRepository implements ChatRepository {
       }
       switch (env) {
         case MessageEnvelope(message: final sent):
-          if (b.store.messages.any((x) => x.id == sent.id)) break;
+          // Had already, but for a call's row: the caller's, as it
+          // ended, writes over ours from when it started.
+          if (b.store.messages.any(
+            (x) =>
+                x.id == sent.id &&
+                !(x.body is CallBody && sent.body is CallBody),
+          )) {
+            break;
+          }
           final message = _arrived(sent);
           delivered.add(message.id);
           if (!b.isOpen()) {
@@ -775,6 +783,11 @@ class NeonChatRepository implements ChatRepository {
         ], caption: caption),
         VideoBody(:final video) => VideoBody(waiting(video)),
         RoundVideoBody(:final video) => RoundVideoBody(waiting(video)),
+        // Their call that nobody picked up was a missed call here.
+        CallBody(:final video, outcome: CallOutcome.noAnswer) => CallBody(
+          video: video,
+          outcome: CallOutcome.missed,
+        ),
         final b => b,
       },
     );

@@ -63,6 +63,7 @@ class _CallHostState extends ConsumerState<CallHost> {
     if (session == null) return const SizedBox.shrink();
     return CallPage(
       key: ObjectKey(session),
+      callId: session.id,
       video: session.video,
       incoming: session.incoming,
       minimized: minimized && !_pip,

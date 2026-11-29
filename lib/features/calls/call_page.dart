@@ -27,8 +27,8 @@ import '../moments/moment_flight.dart';
 
 enum CallStage { calling, incoming, connected }
 
-/// Starts a call to the partner (K1). When it ends, its row goes in the
-/// chat (K5).
+/// Starts a call to the partner (K1). Its row is in the chat from now,
+/// and says how it went when it ends (K5).
 Future<void> startCall(
   BuildContext context,
   WidgetRef ref, {
@@ -51,20 +51,37 @@ Future<void> _run(
   // Read through the app's container: the page that started the call may
   // be gone by the time it ends.
   final c = ProviderScope.containerOf(context, listen: false);
+  // Ringing in on Neon, the call (and its row) has the caller's id, so
+  // the row they send at the end lands on this one.
+  final id =
+      (incoming ? c.read(callLinkProvider)?.callId : null) ??
+      'call${DateTime.now().microsecondsSinceEpoch}';
   final session = c
       .read(callSessionProvider.notifier)
-      .start(video: video, incoming: incoming);
+      .start(id: id, video: video, incoming: incoming);
   if (session == null) {
     // One at a time: back to the call that's on.
     c.read(callMinimizedProvider.notifier).set(false);
     return;
   }
   c.read(callMinimizedProvider.notifier).set(false);
+  c
+      .read(messagesProvider.notifier)
+      .callRow(
+        id,
+        CallBody(video: video, outcome: CallOutcome.ringing),
+        fromMe: !incoming,
+      );
   final row = await session.done.future;
-  // On Neon the caller's phone writes the call's row for both of you.
-  if (row != null && !(incoming && c.read(onNeonProvider))) {
-    c.read(messagesProvider.notifier).send(row);
-  }
+  final messages = c.read(messagesProvider.notifier);
+  if (row == null) return messages.delete(id);
+  // On Neon the caller's phone sends the call's row for both of you.
+  messages.callRow(
+    id,
+    row,
+    fromMe: !incoming,
+    send: !(incoming && c.read(onNeonProvider)),
+  );
 }
 
 class CallPage extends ConsumerStatefulWidget {
@@ -72,6 +89,7 @@ class CallPage extends ConsumerStatefulWidget {
     super.key,
     required this.video,
     this.incoming = false,
+    this.callId,
     this.answersAfter = const Duration(seconds: 3),
     this.onClose,
     this.minimized = false,
@@ -80,6 +98,10 @@ class CallPage extends ConsumerStatefulWidget {
 
   final bool video;
   final bool incoming;
+
+  /// The call's id, and its row's in the chat (hosted: CallHost). Null:
+  /// no row to keep going.
+  final String? callId;
 
   /// Hosted over the app (CallHost): the call ended with this row. Null:
   /// a page of its own, popped with it.
@@ -322,7 +344,14 @@ class _CallPageState extends ConsumerState<CallPage>
     final link = _link;
     if (link != null) {
       _updates = link.updates.listen(_onUpdate);
-      if (!widget.incoming) unawaited(link.dial(video: widget.video));
+      if (!widget.incoming) {
+        unawaited(
+          link.dial(
+            video: widget.video,
+            id: widget.callId ?? 'call${DateTime.now().microsecondsSinceEpoch}',
+          ),
+        );
+      }
       return;
     }
     if (!widget.incoming) {
@@ -382,6 +411,15 @@ class _CallPageState extends ConsumerState<CallPage>
       }),
     );
     setState(() => _stage = CallStage.connected);
+    if (widget.callId case final id?) {
+      ref
+          .read(messagesProvider.notifier)
+          .callRow(
+            id,
+            CallBody(video: _video, outcome: CallOutcome.live),
+            fromMe: !widget.incoming,
+          );
+    }
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _length += const Duration(seconds: 1));
     });
