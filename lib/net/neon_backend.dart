@@ -199,6 +199,7 @@ class NeonBackend {
       chatThemeProvider.overrideWith(() => _StoredTheme(store)),
       doodleRepositoryProvider.overrideWithValue(_StoredDoodles(store)),
       stickerRepositoryProvider.overrideWithValue(_StoredStickers(store)),
+      reactionRepositoryProvider.overrideWithValue(_StoredReactions(store)),
       mediaSourceProvider.overrideWithValue(media),
       voiceProvider.overrideWithValue(voice),
       callLinkProvider.overrideWithValue(calls),
@@ -266,6 +267,21 @@ class _StoredDoodles implements DoodleRepository {
 }
 
 /// The sticker library: yours, and the ones you saved from your person.
+class _StoredReactions implements ReactionRepository {
+  _StoredReactions(this._store);
+  final LocalStore _store;
+
+  @override
+  List<String> load() => _store.recentReactions;
+
+  @override
+  void save(List<String> recent) {
+    _store
+      ..recentReactions = recent
+      ..changed();
+  }
+}
+
 class _StoredStickers implements StickerRepository {
   _StoredStickers(this._store);
   final LocalStore _store;

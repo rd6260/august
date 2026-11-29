@@ -42,6 +42,9 @@ class LocalStore {
   /// Stickers sent lately, newest first (the tray's Recent).
   List<Sticker> recentStickers = const [];
 
+  /// Emoji reacted with lately, newest first.
+  List<String> recentReactions = const [];
+
   /// The doodle on the home screen widget (shared by both phones).
   String? widgetDoodle;
 
@@ -138,6 +141,9 @@ class LocalStore {
     stickers = packs == null
         ? null
         : [for (final p in packs) _pack((p as Map).cast<String, Object?>())];
+    recentReactions = [
+      for (final e in (j['recentReactions'] as List?) ?? const []) '$e',
+    ];
     final st = (j['settings'] as Map?)?.cast<String, Object?>();
     if (st != null) settings = AppSettings.fromJson(st);
     // Before v2, hiding in recents (which blocks screenshots) was on by
@@ -169,6 +175,7 @@ class LocalStore {
     'widgetDoodle': widgetDoodle,
     'unseen': unseen,
     'recentStickers': recentStickers,
+    'recentReactions': recentReactions,
   };
 
   /// The JSON for kept value [key].
@@ -225,6 +232,7 @@ class LocalStore {
           ...Wire.body(StickerBody(s), local: true),
         },
     ],
+    'recentReactions' => recentReactions,
     _ => throw ArgumentError(key),
   };
 

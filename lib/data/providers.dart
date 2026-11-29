@@ -32,6 +32,10 @@ final stickerRepositoryProvider = Provider<StickerRepository>(
   (ref) => MockStickerRepository(),
 );
 
+final reactionRepositoryProvider = Provider<ReactionRepository>(
+  (ref) => MockReactionRepository(),
+);
+
 final memeRepositoryProvider = Provider<MemeRepository>(
   (ref) => MockMemeRepository(),
 );
@@ -997,6 +1001,37 @@ class RecentStickersNotifier extends Notifier<List<Sticker>> {
       if (s.id != id) s,
   ];
 }
+
+/// The emoji you reacted with lately, newest first: the quick bar shows
+/// the first six (topped up with [quickReactions]), the emoji sheet all.
+final recentReactionsProvider =
+    NotifierProvider<RecentReactionsNotifier, List<String>>(
+      RecentReactionsNotifier.new,
+    );
+
+class RecentReactionsNotifier extends Notifier<List<String>> {
+  static const keep = 24;
+
+  @override
+  List<String> build() {
+    final repo = ref.read(reactionRepositoryProvider);
+    listenSelf((_, next) => repo.save(next));
+    return repo.load();
+  }
+
+  /// [e] was just reacted with: first, once.
+  void used(String e) =>
+      state = [e, ...state.where((x) => x != e)].take(keep).toList();
+}
+
+/// The six quick reactions before you've used any (B3).
+const quickReactions = ['❤️', '😂', '🥺', '😮', '🔥', '👍'];
+
+/// The quick bar's six: your latest, then the defaults you haven't used.
+List<String> quickBar(List<String> recent) => [
+  ...recent,
+  ...quickReactions.where((e) => !recent.contains(e)),
+].take(6).toList();
 
 /// A message to show in the chat (Show in chat, from a media viewer
 /// elsewhere): the chat goes to it when it next builds, then clears this.

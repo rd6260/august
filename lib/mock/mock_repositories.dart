@@ -299,3 +299,14 @@ class MockStorageRepository implements StorageRepository {
   @override
   Future<void> clearCache() async {}
 }
+
+/// Recent reactions, for this run only.
+class MockReactionRepository implements ReactionRepository {
+  var _recent = const <String>[];
+
+  @override
+  List<String> load() => _recent;
+
+  @override
+  void save(List<String> recent) => _recent = recent;
+}

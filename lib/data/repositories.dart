@@ -205,6 +205,12 @@ abstract interface class ChatRepository {
   void dispose();
 }
 
+/// The emoji reacted with lately, newest first.
+abstract interface class ReactionRepository {
+  List<String> load();
+  void save(List<String> recent);
+}
+
 abstract interface class DoodleRepository {
   List<Doodle> load();
 
