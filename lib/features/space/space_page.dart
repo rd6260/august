@@ -38,6 +38,21 @@ void _view(BuildContext context, List<ViewerItem> newest, int i) =>
       (_) => MediaViewer(
         items: newest.reversed.toList(),
         start: newest.length - 1 - i,
+        // Back to the chat tab, everything over it closed, then to the
+        // message.
+        onReveal: (item) {
+          final id = item.message?.id;
+          if (id == null) return;
+          // Taken first: the page this came from closes below.
+          final router = GoRouter.of(context);
+          final reveal = ProviderScope.containerOf(
+            context,
+            listen: false,
+          ).read(revealMessageProvider.notifier);
+          Navigator.of(context, rootNavigator: true).popUntil((r) => r.isFirst);
+          router.go(Routes.chat);
+          reveal.set(id);
+        },
       ),
     );
 

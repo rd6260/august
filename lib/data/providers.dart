@@ -961,6 +961,19 @@ class RecentStickersNotifier extends Notifier<List<Sticker>> {
   ];
 }
 
+/// A message to show in the chat (Show in chat, from a media viewer
+/// elsewhere): the chat goes to it when it next builds, then clears this.
+final revealMessageProvider = NotifierProvider<RevealMessage, String?>(
+  RevealMessage.new,
+);
+
+class RevealMessage extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void set(String? id) => state = id;
+}
+
 final stickersProvider = NotifierProvider<StickersNotifier, List<StickerPack>>(
   StickersNotifier.new,
 );

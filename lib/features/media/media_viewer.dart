@@ -12,12 +12,12 @@ import '../../core/icons/v_icons.dart';
 import '../../core/theme/v_colors.dart';
 import '../../core/theme/v_text.dart';
 import '../../core/widgets/v_buttons.dart';
-import '../../core/widgets/v_glass.dart';
 import '../../core/widgets/v_ink.dart';
 import '../../core/widgets/v_progress.dart';
 import '../../core/widgets/v_surface.dart';
 import '../../data/models.dart';
 import '../common/art.dart';
+import '../common/drop_menu.dart';
 import '../common/video_frame.dart';
 import '../common/parts.dart';
 import '../common/rotation.dart';
@@ -64,19 +64,23 @@ List<ViewerItem> viewerItems(
 ];
 
 /// The media viewer (C21): full screen on the page colour, swipe between
-/// every photo and video in the chat, pinch to zoom, video controls, and
-/// Reply / Save / Share.
+/// every photo and video in the chat, pinch to zoom, a video's seek bar,
+/// and a ⋯ menu: Show in chat, Reply, Save, Share.
 class MediaViewer extends StatefulWidget {
   const MediaViewer({
     super.key,
     required this.items,
     required this.start,
     this.onReply,
+    this.onReveal,
   });
 
   final List<ViewerItem> items;
   final int start;
   final void Function(ViewerItem item)? onReply;
+
+  /// Show in chat: the viewer closes and the chat goes to the message.
+  final void Function(ViewerItem item)? onReveal;
 
   @override
   State<MediaViewer> createState() => _MediaViewerState();
@@ -113,33 +117,67 @@ class _MediaViewerState extends State<MediaViewer> {
     unawaited(v?.dispose());
   }
 
+  /// The player for the video on screen, made (and loaded) the first time
+  /// it's wanted. Null when it can't play here.
+  Future<VideoPlayerController?> _player(String path) async {
+    final had = _video;
+    if (had != null) return had;
+    final v = _video = VideoPlayerController.file(File(path));
+    try {
+      await v.initialize();
+    } on Object {
+      if (_video == v) _video = null;
+      unawaited(v.dispose());
+      if (mounted) showToast(context, "This video can't play here");
+      return null;
+    }
+    v.addListener(() {
+      if (!mounted || _video != v) return;
+      final d = v.value.duration.inMilliseconds;
+      final ended = d > 0 && v.value.position.inMilliseconds >= d - 50;
+      setState(() {
+        _playing = v.value.isPlaying && !ended;
+        _position = d == 0 ? 0 : v.value.position.inMilliseconds / d;
+        if (ended) _position = 1;
+      });
+    });
+    return v;
+  }
+
+  /// Where a drag on the seek bar is, while it's held: shown instead of
+  /// the player's own position, which lags behind the seeks.
+  double? _drag;
+  DateTime _seekedAt = DateTime(0);
+
+  /// Moves the video on screen to [f] (0–1) of the way through.
+  Future<void> _seek(double f, {bool done = true}) async {
+    final item = widget.items[_at];
+    f = f.clamp(0.0, 1.0);
+    setState(() => _drag = done ? null : f);
+    final path = item.media.path;
+    if (path == null) {
+      // The mock's clock.
+      setState(() => _position = f);
+      return;
+    }
+    // While dragging, at most every 80 ms: the player can't keep up with
+    // every pointer move.
+    final now = DateTime.now();
+    if (!done && now.difference(_seekedAt).inMilliseconds < 80) return;
+    _seekedAt = now;
+    final v = await _player(path);
+    if (v == null || !mounted) return;
+    await v.seekTo(v.value.duration * f);
+    if (mounted && done) setState(() => _position = f);
+  }
+
   Future<void> _toggle() async {
     final item = widget.items[_at];
     _clock?.cancel();
     final path = item.media.path;
     if (path != null) {
-      var v = _video;
-      if (v == null) {
-        v = _video = VideoPlayerController.file(File(path));
-        try {
-          await v.initialize();
-        } on Object {
-          _video = null;
-          unawaited(v.dispose());
-          if (mounted) showToast(context, "This video can't play here");
-          return;
-        }
-        v.addListener(() {
-          if (!mounted || _video != v) return;
-          final d = v!.value.duration.inMilliseconds;
-          final ended = d > 0 && v.value.position.inMilliseconds >= d - 50;
-          setState(() {
-            _playing = v!.value.isPlaying && !ended;
-            _position = d == 0 ? 0 : v.value.position.inMilliseconds / d;
-            if (ended) _position = 1;
-          });
-        });
-      }
+      final v = await _player(path);
+      if (v == null) return;
       if (v.value.isPlaying) {
         await v.pause();
       } else {
@@ -178,6 +216,37 @@ class _MediaViewerState extends State<MediaViewer> {
     return '$day, ${hhmm(t)}';
   }
 
+  Future<void> _menu(Rect anchor) async {
+    final item = widget.items[_at];
+    final pick = await showDropMenu<String>(
+      context,
+      anchor: anchor,
+      // Lifted off the black: a grey glass.
+      tint: VColors.white.withValues(alpha: 0.16),
+      items: [
+        if (widget.onReveal != null && item.message != null)
+          const DropItem('reveal', 'Show in chat', VIcon.chat),
+        if (widget.onReply != null && item.message != null)
+          const DropItem('reply', 'Reply', VIcon.reply),
+        const DropItem('save', 'Save', VIcon.download),
+        const DropItem('share', 'Share', VIcon.share),
+      ],
+    );
+    if (!mounted || pick == null) return;
+    switch (pick) {
+      case 'reveal':
+        Navigator.of(context).pop();
+        widget.onReveal?.call(item);
+      case 'reply':
+        Navigator.of(context).pop();
+        widget.onReply?.call(item);
+      case 'save':
+        unawaited(_save(item));
+      case 'share':
+        unawaited(_share(item));
+    }
+  }
+
   Widget _header(ViewerItem item) => Row(
     children: [
       VCircleButton(
@@ -196,6 +265,16 @@ class _MediaViewerState extends State<MediaViewer> {
               style: VText.secondary,
             ),
           ],
+        ),
+      ),
+      Builder(
+        builder: (b) => Semantics(
+          label: 'More',
+          child: VCircleButton(
+            icon: VIcon.more,
+            size: 44,
+            onTap: () => unawaited(_menu(rectOf(b))),
+          ),
         ),
       ),
     ],
@@ -314,13 +393,76 @@ class _MediaViewerState extends State<MediaViewer> {
     },
   );
 
+  /// The video's time and seek bar: drag along it, or tap a point, to go
+  /// there.
   Widget _scrubber(ViewerItem item) {
     final total = item.media.duration ?? Duration.zero;
+    final at = _drag ?? _position;
     return Row(
       children: [
-        Text(mss(total * _position), style: VText.doto(13)),
+        Text(mss(total * at), style: VText.doto(13)),
         const SizedBox(width: 10),
-        Expanded(child: VBar(value: _position, height: 4)),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, box) {
+              double f(Offset p) => p.dx / box.maxWidth;
+              return Semantics(
+                slider: true,
+                label: 'Seek',
+                value: '${(at * 100).round()}%',
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: (d) => unawaited(_seek(f(d.localPosition))),
+                  onHorizontalDragStart: (d) =>
+                      unawaited(_seek(f(d.localPosition), done: false)),
+                  onHorizontalDragUpdate: (d) =>
+                      unawaited(_seek(f(d.localPosition), done: false)),
+                  onHorizontalDragEnd: (_) =>
+                      unawaited(_seek(_drag ?? _position)),
+                  child: SizedBox(
+                    height: 32,
+                    child: Stack(
+                      alignment: Alignment.centerLeft,
+                      children: [
+                        // The rest of it, faint, so the bar reads as a
+                        // track to drag along.
+                        Container(
+                          height: _drag != null ? 6 : 4,
+                          decoration: BoxDecoration(
+                            color: VColors.white.withValues(alpha: 0.25),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ),
+                        VBar(value: at, height: _drag != null ? 6 : 4),
+                        Positioned(
+                          left: (box.maxWidth * at - 7).clamp(
+                            0.0,
+                            box.maxWidth - 14,
+                          ),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 120),
+                            width: 14,
+                            height: 14,
+                            transform: Matrix4.diagonal3Values(
+                              _drag != null ? 1.3 : 1,
+                              _drag != null ? 1.3 : 1,
+                              1,
+                            ),
+                            transformAlignment: Alignment.center,
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: VColors.white,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
         const SizedBox(width: 10),
         Text(mss(total), style: VText.doto(13)),
       ],
@@ -395,27 +537,6 @@ class _MediaViewerState extends State<MediaViewer> {
     return 'jpeg';
   }
 
-  Widget _actions(ViewerItem item) => VGlass(
-    radius: 26,
-    tint: VColors.black.withValues(alpha: 0.35),
-    blur: 18,
-    border: false,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _Action(VIcon.reply, 'Reply', () {
-            Navigator.of(context).pop();
-            widget.onReply?.call(item);
-          }),
-          _Action(VIcon.download, 'Save', () => unawaited(_save(item))),
-          _Action(VIcon.share, 'Share', () => unawaited(_share(item))),
-        ],
-      ),
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
     final item = widget.items[_at];
@@ -471,13 +592,7 @@ class _MediaViewerState extends State<MediaViewer> {
                 padding: const EdgeInsets.fromLTRB(16, 28, 16, 16),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (item.video) ...[
-                      _scrubber(item),
-                      const SizedBox(height: 14),
-                    ],
-                    _actions(item),
-                  ],
+                  children: [if (item.video) _scrubber(item)],
                 ),
               ),
             ),
@@ -507,39 +622,16 @@ class _MediaViewerState extends State<MediaViewer> {
             color: VColors.black,
             child: Stack(
               fit: StackFit.expand,
-              children: [_pages(), chrome(top), chrome(bottom)],
+              children: [
+                _pages(),
+                chrome(top),
+                // Only a video has anything down here: its seek bar.
+                if (item.video) chrome(bottom),
+              ],
             ),
           ),
         ),
       ),
     );
   }
-}
-
-class _Action extends StatelessWidget {
-  const _Action(this.icon, this.label, this.onTap);
-
-  final VIcon icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: label,
-    child: VTappable(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            VIconView(icon, size: 22),
-            const SizedBox(height: 4),
-            Text(label, style: VText.inter(12, weight: 500)),
-          ],
-        ),
-      ),
-    ),
-  );
 }

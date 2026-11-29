@@ -124,6 +124,7 @@ class ChatHooks {
     Message m,
     int index, {
     void Function(Message m)? onReply,
+    void Function(Message m)? onReveal,
   }) {
     final partner = ref.read(pairingProvider).partner.name;
     final all = ref.read(messagesProvider);
@@ -141,6 +142,11 @@ class ChatHooks {
             ? null
             : (item) {
                 if (item.message case final m?) onReply(m);
+              },
+        onReveal: onReveal == null
+            ? null
+            : (item) {
+                if (item.message case final m?) onReveal(m);
               },
       ),
     );

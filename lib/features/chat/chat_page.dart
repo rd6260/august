@@ -67,6 +67,19 @@ class ChatPageState extends ConsumerState<ChatPage> {
   @override
   void initState() {
     super.initState();
+    // Show in chat, from the media viewer (here or in Space): once this
+    // tab is on screen, go to the message. Already asked for before the
+    // chat was first built: straight away.
+    ref.listenManual(revealMessageProvider, fireImmediately: true, (_, id) {
+      if (id == null) return;
+      unawaited(() async {
+        // Cleared after this frame (not during a build).
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted) return;
+        ref.read(revealMessageProvider.notifier).set(null);
+        await _reveal(id);
+      }());
+    });
     _scroll.addListener(() {
       final away = _scroll.offset > 300;
       if (away != _showJump) {
@@ -163,13 +176,31 @@ class ChatPageState extends ConsumerState<ChatPage> {
       showToast(context, "That message isn't here any more");
       return;
     }
+    await _reveal(id);
+  }
+
+  /// Scrolls the chat to message [id], puts it in the middle and lights
+  /// it for a moment.
+  Future<void> _reveal(String id) async {
+    if (!_scroll.hasClients) return;
+    if (!ref.read(messagesProvider).any((m) => m.id == id)) {
+      showToast(context, "That message isn't here any more");
+      return;
+    }
     // The list only builds what's near the screen: step back through it
-    // until the message has been drawn.
+    // until the message has been drawn. Not found by the top (it was below
+    // where the chat was scrolled to): again from the newest.
     final view = MediaQuery.sizeOf(context).height;
-    for (var i = 0; i < 400 && spotOf(id) == null; i++) {
+    var fromBottom = false;
+    for (var i = 0; i < 800 && spotOf(id) == null; i++) {
       final p = _scroll.position;
-      if (p.pixels >= p.maxScrollExtent) break;
-      _scroll.jumpTo((p.pixels + view * 0.8).clamp(0, p.maxScrollExtent));
+      if (p.pixels >= p.maxScrollExtent) {
+        if (fromBottom) break;
+        fromBottom = true;
+        _scroll.jumpTo(0);
+      } else {
+        _scroll.jumpTo((p.pixels + view * 0.8).clamp(0, p.maxScrollExtent));
+      }
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted || !_scroll.hasClients) return;
     }
@@ -431,6 +462,7 @@ class ChatPageState extends ConsumerState<ChatPage> {
         m,
         i,
         onReply: session.decoy ? null : (m) => setState(() => _replyTo = m),
+        onReveal: (m) => unawaited(_reveal(m.id)),
       ),
       onCallBack: (m) =>
           hooks.call(context, ref, video: (m.body as CallBody).video),

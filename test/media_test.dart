@@ -65,16 +65,18 @@ void main() {
     expect(find.byType(MediaViewer), findsOneWidget);
     expect(t.takeException(), isNull);
 
-    // Reply's circle answers a tap (it used to swallow it): the viewer
-    // closes and the composer quotes the photo.
+    // Reply, from the ⋯ menu: the viewer closes and the composer quotes
+    // the photo.
     await t.tap(
       find.descendant(
         of: find.byType(MediaViewer),
         matching: find.byWidgetPredicate(
-          (w) => w is VIconView && w.icon == VIcon.reply,
+          (w) => w is VIconView && w.icon == VIcon.more,
         ),
       ),
     );
+    await frames(t);
+    await t.tap(find.text('Reply'));
     await frames(t);
     expect(find.byType(MediaViewer), findsNothing);
     expect(t.widget<Composer>(find.byType(Composer)).replyTo?.id, sent.id);

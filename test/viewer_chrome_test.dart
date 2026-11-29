@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:august/core/icons/v_icons.dart';
 import 'package:august/app/app.dart';
 import 'package:august/data/providers.dart';
 import 'package:august/features/common/overlay.dart';
@@ -40,11 +41,13 @@ void main() {
     }
 
     await frames();
-    // Every fade around the Save action, multiplied.
+    // Every fade around the header's ⋯, multiplied.
     double shown() => t
         .widgetList<AnimatedOpacity>(
           find.ancestor(
-            of: find.text('Save'),
+            of: find.byWidgetPredicate(
+              (w) => w is VIconView && w.icon == VIcon.more,
+            ),
             matching: find.byType(AnimatedOpacity),
           ),
         )
