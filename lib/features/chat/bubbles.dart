@@ -689,24 +689,12 @@ class _WithReactions extends StatelessWidget {
                   spacing: 4,
                   children: [
                     for (final r in rs)
-                      r.mine
-                          ? VPill(
-                              r.count > 1 ? '${r.emoji} ${r.count}' : r.emoji,
-                              fill: VFill.filled,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              onTap: onReact == null
-                                  ? null
-                                  : () => onReact!(message, r.emoji),
-                            )
-                          : _TheirReaction(
-                              r.count > 1 ? '${r.emoji} ${r.count}' : r.emoji,
-                              onTap: onReact == null
-                                  ? null
-                                  : () => onReact!(message, r.emoji),
-                            ),
+                      _ReactionChip(
+                        r,
+                        onTap: onReact == null
+                            ? null
+                            : () => onReact!(message, r.emoji),
+                      ),
                   ],
                 );
               },
@@ -718,28 +706,51 @@ class _WithReactions extends StatelessWidget {
   }
 }
 
-/// The partner's reaction: a solid chip in the panel colour with a faint
-/// edge, so it shows on any wallpaper and against either bubble (an
-/// outline alone vanished once the chat went soft).
-class _TheirReaction extends StatelessWidget {
-  const _TheirReaction(this.label, {this.onTap});
+/// A reaction under a message: the emoji big enough to read at a glance,
+/// and how many (in the dot font) when it's more than one. Yours is
+/// filled in the ink; the partner's is a solid chip in the panel colour
+/// with a faint edge, so it shows on any wallpaper and against either
+/// bubble (an outline alone vanished once the chat went soft).
+class _ReactionChip extends StatelessWidget {
+  const _ReactionChip(this.r, {this.onTap});
 
-  final String label;
+  final Reaction r;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final ink = VInk.of(context);
-    return VTappable(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: BoxDecoration(
-          color: VGlass.fill(context, VPalette.of(context).glassSheet),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: ink.withValues(alpha: 0.55)),
+    final fg = r.mine ? VInk.surfaceOf(context) : ink;
+    return Semantics(
+      button: onTap != null,
+      label: r.count > 1 ? '${r.emoji} ${r.count}' : r.emoji,
+      child: VTappable(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(
+            color: r.mine
+                ? ink
+                : VGlass.fill(context, VPalette.of(context).glassSheet),
+            borderRadius: BorderRadius.circular(999),
+            border: r.mine
+                ? null
+                : Border.all(color: ink.withValues(alpha: 0.55)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(r.emoji, style: const TextStyle(fontSize: 18, height: 1.25)),
+              if (r.count > 1) ...[
+                const SizedBox(width: 4),
+                Text(
+                  '${r.count}',
+                  style: VText.doto(14, weight: 700).copyWith(color: fg),
+                ),
+              ],
+            ],
+          ),
         ),
-        child: Text(label, style: VText.inter(12, weight: 500)),
       ),
     );
   }
