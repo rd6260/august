@@ -9,10 +9,32 @@ import 'package:august/features/common/reaction_bar.dart';
 /// "+" on the quick reactions opens every emoji; whatever you react with
 /// moves into the quick bar and the sheet's Recent.
 void main() {
-  test('the quick bar: your latest, topped up with the defaults', () {
-    expect(quickBar(const []), quickReactions);
-    expect(quickBar(const ['🐸']), ['🐸', '❤️', '😂', '🥺', '😮', '🔥']);
-    expect(quickBar(const ['🔥', '🐸']), ['🔥', '🐸', '❤️', '😂', '🥺', '😮']);
+  test('the quick bar: your latest, the six, then more, each once', () {
+    expect(quickRow(const []).take(6), quickReactions);
+    expect(quickRow(const []).length, greaterThan(20));
+    final row = quickRow(const ['🐸', '🔥']);
+    expect(row.take(3), ['🐸', '🔥', '❤️']);
+    expect(row.where((e) => e == '🔥'), hasLength(1));
+  });
+
+  testWidgets('the bar scrolls to more, the + stays put', (t) async {
+    t.view.physicalSize = const Size(1170, 2532);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      ProviderScope(
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(child: ReactionBar(onPick: (_) {})),
+        ),
+      ),
+    );
+    final plus = t.getRect(find.bySemanticsLabel('More reactions'));
+    expect(find.text('💀'), findsNothing); // far along: not built yet
+    await t.drag(find.byType(ListView), const Offset(-2000, 0));
+    await t.pump();
+    expect(find.text('💀'), findsOneWidget);
+    expect(t.getRect(find.bySemanticsLabel('More reactions')), plus);
   });
 
   testWidgets('+ opens every emoji; a pick reacts and becomes recent', (

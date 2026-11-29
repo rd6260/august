@@ -1027,11 +1027,17 @@ class RecentReactionsNotifier extends Notifier<List<String>> {
 /// The six quick reactions before you've used any (B3).
 const quickReactions = ['❤️', '😂', '🥺', '😮', '🔥', '👍'];
 
-/// The quick bar's six: your latest, then the defaults you haven't used.
-List<String> quickBar(List<String> recent) => [
-  ...recent,
-  ...quickReactions.where((e) => !recent.contains(e)),
-].take(6).toList();
+/// More favourites, after your latest and the six, so the quick bar has
+/// plenty to scroll through before the full sheet.
+const moreReactions = [
+  '🥰', '😍', '😘', '😭', '🙏', '👏', '💯', '✨', '🎉', '😢', //
+  '😡', '🤔', '😴', '🤗', '💕', '🫶', '😎', '🙈', '👀', '💀',
+];
+
+/// The quick bar, in order: your latest, then the six, then
+/// [moreReactions], each once.
+List<String> quickRow(List<String> recent) =>
+    {...recent, ...quickReactions, ...moreReactions}.toList();
 
 /// A message to show in the chat (Show in chat, from a media viewer
 /// elsewhere): the chat goes to it when it next builds, then clears this.

@@ -339,10 +339,12 @@ class _Card extends StatelessWidget {
     );
     return SizedBox(
       width: 280,
+      // The + menu's frosted glass: the chat blurred through it.
       child: VGlass(
         radius: 20,
-        tint: VPalette.of(context).glassSheet,
-        blur: 14,
+        frosted: true,
+        blur: 30,
+        tint: VInk.surfaceOf(context).withValues(alpha: 0.5),
         border: false,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(20),

@@ -1,3 +1,5 @@
+import 'emoji_words.dart';
+
 /// The emoji the reaction sheet offers, by category, in the order a
 /// keyboard shows them, all drawn by current phones.
 const emojiCategories = <(String, List<String>)>[
@@ -114,3 +116,44 @@ const emojiCategories = <(String, List<String>)>[
     ],
   ),
 ];
+
+/// The emoji matching [query], best first: every word of it must match
+/// one of an emoji's words ([emojiWords]); a whole word beats one that
+/// starts with it, which beats one that only contains it. Ties keep the
+/// keyboard's order. An empty query finds nothing.
+List<String> searchEmoji(String query) {
+  final want = query.toLowerCase().split(RegExp(r'\s+'))
+    ..removeWhere((w) => w.isEmpty);
+  if (want.isEmpty) return const [];
+  final found = <(int, int, String)>[];
+  var order = 0;
+  for (final (_, emoji) in emojiCategories) {
+    for (final e in emoji) {
+      order++;
+      final words = (emojiWords[e] ?? '').split(' ');
+      var score = 0;
+      var all = true;
+      for (final w in want) {
+        var best = 3;
+        for (final x in words) {
+          final s = x == w
+              ? 0
+              : x.startsWith(w)
+              ? 1
+              : x.contains(w)
+              ? 2
+              : 3;
+          if (s < best) best = s;
+        }
+        if (best == 3) {
+          all = false;
+          break;
+        }
+        score += best;
+      }
+      if (all) found.add((score, order, e));
+    }
+  }
+  found.sort((a, b) => a.$1 != b.$1 ? a.$1 - b.$1 : a.$2 - b.$2);
+  return [for (final f in found) f.$3];
+}
