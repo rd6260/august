@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
@@ -48,7 +49,12 @@ class _TrayState extends ConsumerState<Tray> {
 
   @override
   Widget build(BuildContext context) {
-    final top = MediaQuery.paddingOf(context).top;
+    // About the lower 70 % of the screen, with the chat still showing
+    // above it (and never closer than 70 px under the status bar).
+    final top = math.max(
+      MediaQuery.paddingOf(context).top + 70,
+      MediaQuery.sizeOf(context).height * 0.28,
+    );
     return Stack(
       children: [
         Positioned.fill(
@@ -61,7 +67,7 @@ class _TrayState extends ConsumerState<Tray> {
           left: 0,
           right: 0,
           bottom: 0,
-          top: top + 70,
+          top: top,
           child: VGlass(
             radius: 28,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),

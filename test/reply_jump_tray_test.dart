@@ -209,18 +209,21 @@ void main() {
     // Headings on the one page.
     expect(find.text('Recent'), findsOneWidget);
     expect(find.text('Favourites'), findsOneWidget);
+    expect(
+      t.getSemantics(find.bySemanticsLabel('Recent').first),
+      containsSemantics(isSelected: true),
+    );
+    // Ours, further down: its tab goes there. The sticker that was only
+    // ever sent in the chat is in it.
+    await t.tap(find.bySemanticsLabel('Pack: Ours'));
+    await frames(t);
     expect(find.text('Ours'), findsOneWidget);
-    // Ours: the sticker that was only ever sent in the chat.
     expect(
       find.byWidgetPredicate(
         (w) =>
             w is StickerView && w.sticker.id == 'only-in-chat' && w.size == 70,
       ),
       findsOneWidget,
-    );
-    expect(
-      t.getSemantics(find.bySemanticsLabel('Recent').first),
-      containsSemantics(isSelected: true),
     );
 
     // A tab scrolls to its section, and lights.
