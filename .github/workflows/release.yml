@@ -237,6 +237,27 @@ jobs:
             exit 1
           fi
 
+      # The release's description: "What's new" (every commit since the last
+      # release, its version suffix stripped, as the update shows them), then
+      # the commit it was built from.
+      - name: Write the release notes
+        env:
+          SHA: ${{ steps.version.outputs.SHA }}
+          MESSAGE: ${{ steps.version.outputs.MESSAGE }}
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          {
+            echo "## What's new"
+            echo
+            sed -E 's/[[:space:]]*\([0-9]+\.[0-9]+\.[0-9]+\)[[:space:]]*$//' "$RUNNER_TEMP/notes.txt" \
+              | awk 'NF && !seen[$0]++ { print "- " $0 }'
+            echo
+            echo "**Commit:** $SHA · $MESSAGE"
+            echo
+            echo "\`August-$VERSION.apk\`: for 64-bit ARM phones."
+          } > "$RUNNER_TEMP/release-notes.md"
+          cat "$RUNNER_TEMP/release-notes.md"
+
       - name: Remove the keystore and env.json
         if: always()
         run: rm -f "$RUNNER_TEMP/release-key.jks" env.json
@@ -249,10 +270,7 @@ jobs:
           make_latest: true
           prerelease: false
           draft: false
-          body: |
-            **Commit:** ${{ steps.version.outputs.SHA }} · ${{ steps.version.outputs.MESSAGE }}
-
-            `August-${{ steps.version.outputs.VERSION }}.apk`: for 64-bit ARM phones.
+          body_path: ${{ runner.temp }}/release-notes.md
           files: |
             build/app/outputs/flutter-apk/August-${{ steps.version.outputs.VERSION }}.apk
             build/app/outputs/flutter-apk/update.json

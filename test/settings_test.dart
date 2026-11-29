@@ -76,11 +76,11 @@ void main() {
 
     // About: Idris's layout, with the developer.
     await t.scrollUntilVisible(
-      find.text('Version 0.35.0 · licences, developer'),
+      find.text('Version 0.36.0 · licences, developer'),
       300,
       scrollable: settingsList(),
     );
-    await t.tap(find.text('Version 0.35.0 · licences, developer'));
+    await t.tap(find.text('Version 0.36.0 · licences, developer'));
     await frames(t);
     expect(find.text('August'), findsWidgets);
     await t.scrollUntilVisible(

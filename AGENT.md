@@ -116,7 +116,8 @@ A sentence-case subject ending in the version, like `Fix X (0.34.2)`, then a bod
 7. Checks the APK isn't signed with the debug key.
 8. Writes `update.json` (URL, SHA-256, size, versionCode, notes).
 9. Checks the version went up.
-10. Publishes the GitHub release.
+10. Writes the release notes: a "What's new" list of the commits since the last release, then the commit.
+11. Publishes the GitHub release.
 
 Runs take about 8 minutes.
 
@@ -134,28 +135,27 @@ Watch it with `gh run watch <id> --exit-status`, or run that in the background. 
    ```bash
    . ~/.android/august-release.env
    flutter build apk --release --split-per-abi --flavor prod --target-platform android-arm64 \
-     --dart-define-from-file=env.json --android-skip-build-dependency-validation
+     --dart-define-from-file=env.json
    ```
 
-   `--android-skip-build-dependency-validation` is needed because local Flutter (3.50) rejects the project's Android Gradle Plugin 9.1.0 without it ("lower than Flutter's minimum … 9.1.1"). CI's 3.47.9 doesn't need it. Output: `build/app/outputs/flutter-apk/app-arm64-v8a-prod-release.apk`. Revert `linux/flutter` and `pubspec.lock` afterwards.
+   Output: `build/app/outputs/flutter-apk/app-arm64-v8a-prod-release.apk`. Revert `linux/flutter` and `pubspec.lock` afterwards.
 3. **Stage the files** in a scratch folder as `August-<version>.apk`.
 4. **Check the signer:** `apksigner verify --print-certs` must not mention "Android Debug". The SDK is at `~/.local/src/Android/Sdk`; use the newest `build-tools/*/apksigner` and `aapt2`.
 5. **Write `update.json`** with the same script as the workflow's "Write the update manifest" step (copy its Python), with `TAG=v<version>-<short sha>`, `REPO=rd6260/august`, and the APK path pointing at the scratch folder.
    - **Run `git fetch --tags` first.** Otherwise `git describe --tags --abbrev=0 --match 'v*' HEAD^` finds an older tag, and "What's new" lists too many commits.
 6. **Check the version went up:** the new versionCode must be above the one in `https://github.com/rd6260/august/releases/latest/download/update.json`.
-7. **Publish:**
+7. **Write the notes** as the workflow's "Write the release notes" step does: `## What's new`, a bullet per commit subject since the last release (newest first, version suffix stripped, no repeats), then the commit line and the APK line below.
+8. **Publish:**
 
    ```bash
    gh release create v<version>-<short sha> --target "$(git rev-parse <short sha>)" \
      --title "August <version>" --latest \
-     --notes "**Commit:** <short sha> · <subject>
-
-   \`August-<version>.apk\`: for 64-bit ARM phones." \
+     --notes-file <scratch>/release-notes.md \
      <scratch>/August-<version>.apk <scratch>/update.json
    ```
 
    `--target` needs the **full** SHA; a short one fails with "Release.target_commitish is invalid".
-8. **Verify:** the APK URL answers 200 with the right size, and `releases/latest/download/update.json` returns the new version. That link can serve the old file for a few seconds after publishing; add `?x=<random>` to skip the cache.
+9. **Verify:** the APK URL answers 200 with the right size, and `releases/latest/download/update.json` returns the new version. That link can serve the old file for a few seconds after publishing; add `?x=<random>` to skip the cache.
 
 Tell the user the APK was built with local Flutter (3.50), not CI's 3.47.9.
 
