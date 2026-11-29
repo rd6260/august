@@ -50,12 +50,16 @@ class StickerView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // A cut-out (from the sticker maker): its own shape and outline, as
-    // drawn into the PNG.
+    // Decoded at the size it's drawn, in the screen's own pixels: a 34 pt
+    // quote thumbnail is ~100 px, not the whole 512 px file.
+    final px = (size * (MediaQuery.maybeDevicePixelRatioOf(context) ?? 3))
+        .ceil();
+    // A cut-out (from the sticker maker, or WhatsApp's): its own shape and
+    // outline, as drawn into the PNG or WebP. No check that the file is
+    // there first (a disk call on every build): if it's gone, the error
+    // falls back to the sticker's art.
     final cutPath = sticker.path;
-    if (sticker.id.startsWith('cut-') &&
-        cutPath != null &&
-        File(cutPath).existsSync()) {
+    if (sticker.id.startsWith('cut-') && cutPath != null) {
       return Transform.rotate(
         angle: tilt * math.pi / 180,
         child: SizedBox.square(
@@ -63,8 +67,10 @@ class StickerView extends StatelessWidget {
           child: Image.file(
             File(cutPath),
             fit: BoxFit.contain,
-            cacheWidth: (size * 3).round(),
+            cacheWidth: px,
             filterQuality: FilterQuality.medium,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => _photo(null, px),
           ),
         ),
       );
@@ -75,37 +81,40 @@ class StickerView extends StatelessWidget {
             // Just the drawing, as drawn: no white rim around the strokes.
             child: StrokesView(sticker.strokes, space: const Size(1, 1)),
           )
-        : Container(
-            width: size,
-            height: size,
-            // The photo fills the whole shape and the white edge is drawn
-            // over it, so no gap shows between them.
-            foregroundDecoration: BoxDecoration(
-              borderRadius: stickerRadius(sticker.shape, size, size),
-              border: Border.all(
-                color: VColors.white,
-                width: border,
-                strokeAlign: BorderSide.strokeAlignInside,
-              ),
-            ),
-            decoration: BoxDecoration(
-              borderRadius: stickerRadius(sticker.shape, size, size),
-              boxShadow: shadow
-                  ? [
-                      BoxShadow(
-                        color: VColors.black.withValues(alpha: 0.35),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ]
-                  : null,
-            ),
-            child: ArtBox(
-              art: sticker.art,
-              path: sticker.path,
-              radius: stickerRadius(sticker.shape, size, size),
-            ),
-          );
+        : _photo(sticker.path, px);
     return Transform.rotate(angle: tilt * math.pi / 180, child: art);
   }
+
+  /// A photo sticker: the photo (or its art) in its blob shape, with the
+  /// white edge drawn over it so no gap shows between them.
+  Widget _photo(String? path, int px) => Container(
+    width: size,
+    height: size,
+    foregroundDecoration: BoxDecoration(
+      borderRadius: stickerRadius(sticker.shape, size, size),
+      border: Border.all(
+        color: VColors.white,
+        width: border,
+        strokeAlign: BorderSide.strokeAlignInside,
+      ),
+    ),
+    decoration: BoxDecoration(
+      borderRadius: stickerRadius(sticker.shape, size, size),
+      boxShadow: shadow
+          ? [
+              BoxShadow(
+                color: VColors.black.withValues(alpha: 0.35),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ]
+          : null,
+    ),
+    child: ArtBox(
+      art: sticker.art,
+      path: path,
+      decodeWidth: px,
+      radius: stickerRadius(sticker.shape, size, size),
+    ),
+  );
 }

@@ -20,10 +20,16 @@ class ArtBox extends StatelessWidget {
     this.path,
     this.url,
     this.full = false,
+    this.decodeWidth,
   });
 
   /// Decode [path] at full size (the zoomable viewer), not 1080 px wide.
   final bool full;
+
+  /// Decode [path] for a box this many pixels wide (a small thumbnail),
+  /// not 1080 px. Twice that is decoded, so a wide photo still covers a
+  /// square box sharply (the height is what limits it then).
+  final int? decodeWidth;
 
   final int art;
   final String? path;
@@ -53,7 +59,12 @@ class ArtBox extends StatelessWidget {
             ? DecorationImage(
                 image: full
                     ? FileImage(File(file))
-                    : ResizeImage(FileImage(File(file)), width: 1080),
+                    : ResizeImage(
+                        FileImage(File(file)),
+                        width: decodeWidth == null
+                            ? 1080
+                            : (decodeWidth! * 2).clamp(1, 1080),
+                      ),
                 fit: BoxFit.cover,
               )
             : null,
