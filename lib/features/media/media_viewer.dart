@@ -16,12 +16,12 @@ import '../../core/widgets/v_ink.dart';
 import '../../core/widgets/v_progress.dart';
 import '../../core/widgets/v_surface.dart';
 import '../../data/models.dart';
-import '../common/art.dart';
 import '../common/drop_menu.dart';
 import '../common/video_frame.dart';
 import '../common/parts.dart';
 import '../common/rotation.dart';
 import '../common/toast.dart';
+import '../doodles/doodles_page.dart' show showConfirm;
 
 /// One item the viewer can show, with who sent it and when.
 class ViewerItem {
@@ -49,23 +49,25 @@ List<ViewerItem> viewerItems(
 }) => [
   for (final m in messages)
     ...switch (m.body) {
-      PhotoBody(:final photos) => photos,
-      VideoBody(:final video) => [video],
-      RoundVideoBody(:final video) => [video],
-      _ => const <Media>[],
-    }.map(
-      (media) => ViewerItem(
-        media: media,
-        from: m.fromMe ? 'You' : partner,
-        at: m.at,
-        message: m,
-      ),
-    ),
+          PhotoBody(:final photos) => photos,
+          VideoBody(:final video) => [video],
+          RoundVideoBody(:final video) => [video],
+          _ => const <Media>[],
+        }
+        .where((media) => !media.gone)
+        .map(
+          (media) => ViewerItem(
+            media: media,
+            from: m.fromMe ? 'You' : partner,
+            at: m.at,
+            message: m,
+          ),
+        ),
 ];
 
 /// The media viewer (C21): full screen on the page colour, swipe between
 /// every photo and video in the chat, pinch to zoom, a video's seek bar,
-/// and a ⋯ menu: Show in chat, Reply, Save, Share.
+/// and a ⋯ menu: Show in chat, Reply, Save, Share, Delete.
 class MediaViewer extends StatefulWidget {
   const MediaViewer({
     super.key,
@@ -73,8 +75,13 @@ class MediaViewer extends StatefulWidget {
     required this.start,
     this.onReply,
     this.onReveal,
+    this.onDelete,
     this.autoplay = false,
   });
+
+  /// Delete: the photo or video goes from this phone (its message
+  /// stays, saying so).
+  final void Function(ViewerItem item)? onDelete;
 
   final List<ViewerItem> items;
   final int start;
@@ -92,6 +99,8 @@ class MediaViewer extends StatefulWidget {
 }
 
 class _MediaViewerState extends State<MediaViewer> {
+  /// What's left to swipe through (Delete takes one out).
+  late final _items = [...widget.items];
   late final _page = PageController(initialPage: widget.start);
   late int _at = widget.start;
   bool _playing = false;
@@ -107,7 +116,7 @@ class _MediaViewerState extends State<MediaViewer> {
   final _aspects = <String, double>{};
 
   double _aspectOf(int i) {
-    final it = widget.items[i];
+    final it = _items[i];
     final v = _video;
     if (i == _at && v != null && v.value.isInitialized) {
       final a = v.value.aspectRatio;
@@ -120,7 +129,7 @@ class _MediaViewerState extends State<MediaViewer> {
   void initState() {
     super.initState();
     _zoom.addListener(_onZoom);
-    if (widget.autoplay && widget.items[widget.start].video) {
+    if (widget.autoplay && _items[widget.start].video) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !_playing) unawaited(_toggle());
       });
@@ -176,7 +185,7 @@ class _MediaViewerState extends State<MediaViewer> {
 
   /// Moves the video on screen to [f] (0–1) of the way through.
   Future<void> _seek(double f, {bool done = true}) async {
-    final item = widget.items[_at];
+    final item = _items[_at];
     f = f.clamp(0.0, 1.0);
     setState(() => _drag = done ? null : f);
     final path = item.media.path;
@@ -197,7 +206,7 @@ class _MediaViewerState extends State<MediaViewer> {
   }
 
   Future<void> _toggle() async {
-    final item = widget.items[_at];
+    final item = _items[_at];
     _clock?.cancel();
     final path = item.media.path;
     if (path != null) {
@@ -242,7 +251,7 @@ class _MediaViewerState extends State<MediaViewer> {
   }
 
   Future<void> _menu(Rect anchor) async {
-    final item = widget.items[_at];
+    final item = _items[_at];
     final pick = await showDropMenu<String>(
       context,
       anchor: anchor,
@@ -259,6 +268,8 @@ class _MediaViewerState extends State<MediaViewer> {
           const DropItem('reply', 'Reply', VIcon.reply),
         const DropItem('save', 'Save', VIcon.download),
         const DropItem('share', 'Share', VIcon.share),
+        if (widget.onDelete != null && item.message != null)
+          const DropItem('delete', 'Delete', VIcon.trash),
       ],
     );
     if (!mounted || pick == null) return;
@@ -273,7 +284,39 @@ class _MediaViewerState extends State<MediaViewer> {
         unawaited(_save(item));
       case 'share':
         unawaited(_share(item));
+      case 'delete':
+        unawaited(_delete(item));
     }
+  }
+
+  Future<void> _delete(ViewerItem item) async {
+    final yes = await showConfirm(
+      context,
+      title: item.video ? 'Delete video?' : 'Delete photo?',
+      body:
+          'It goes from this phone. The message stays in the chat, saying '
+          'it was deleted; your person’s copy stays on theirs.',
+      yes: 'Delete',
+    );
+    if (yes != true || !mounted) return;
+    widget.onDelete?.call(item);
+    unawaited(HapticFeedback.mediumImpact());
+    if (_items.length == 1) {
+      Navigator.of(context).pop();
+      return;
+    }
+    // The next one along takes its place (the one before, at the end).
+    _clock?.cancel();
+    _zoom.value = Matrix4.identity();
+    _dropVideo();
+    final i = _items.indexOf(item);
+    setState(() {
+      _items.removeAt(i);
+      _at = _at.clamp(0, _items.length - 1);
+      _playing = false;
+      _position = 0;
+    });
+    if (_page.hasClients) _page.jumpToPage(_at);
   }
 
   Widget _header(ViewerItem item) => Row(
@@ -290,7 +333,7 @@ class _MediaViewerState extends State<MediaViewer> {
           children: [
             Text(item.from, style: VText.inter(15, weight: 600)),
             Text(
-              '${_when(item.at)} · ${_at + 1} of ${widget.items.length}',
+              '${_when(item.at)} · ${_at + 1} of ${_items.length}',
               style: VText.secondary,
             ),
           ],
@@ -342,7 +385,7 @@ class _MediaViewerState extends State<MediaViewer> {
     physics: _zoomed
         ? const NeverScrollableScrollPhysics()
         : const PageScrollPhysics(),
-    itemCount: widget.items.length,
+    itemCount: _items.length,
     onPageChanged: (i) {
       _clock?.cancel();
       _zoom.value = Matrix4.identity();
@@ -352,14 +395,14 @@ class _MediaViewerState extends State<MediaViewer> {
         _playing = false;
         _position = 0;
       });
-      if (widget.autoplay && widget.items[i].video) {
+      if (widget.autoplay && _items[i].video) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _at == i && !_playing) unawaited(_toggle());
         });
       }
     },
     itemBuilder: (context, i) {
-      final it = widget.items[i];
+      final it = _items[i];
       return GestureDetector(
         onTap: () => setState(() => _chrome = !_chrome),
         // Photos only: a double-tap listener makes every tap wait to rule
@@ -377,10 +420,8 @@ class _MediaViewerState extends State<MediaViewer> {
           child: Center(
             child: AspectRatio(
               aspectRatio: it.video ? _aspectOf(i) : it.media.aspect,
-              child: ArtBox(
-                art: it.media.art,
+              child: _Still(
                 path: it.video ? null : it.media.path,
-                full: true,
                 child: it.video
                     ? Stack(
                         fit: StackFit.expand,
@@ -528,74 +569,27 @@ class _MediaViewerState extends State<MediaViewer> {
   /// Into the phone's gallery (Pictures/August, Movies/August); on the
   /// desktop, into Downloads.
   Future<void> _save(ViewerItem item) async {
-    final path = item.media.path;
-    if (path == null) {
+    if (item.media.path == null) {
       showToast(context, "It isn't on this phone yet");
       return;
     }
     unawaited(HapticFeedback.selectionClick());
-    try {
-      if (Platform.isAndroid) {
-        if (!await Gal.hasPermission(toAlbum: true)) {
-          await Gal.requestPermission(toAlbum: true);
-        }
-        final ext = item.video ? 'mp4' : _imageExt(path);
-        final named = await File(path).copy(
-          '${(await getTemporaryDirectory()).path}/august-${item.media.id}.$ext',
-        );
-        item.video
-            ? await Gal.putVideo(named.path, album: 'August')
-            : await Gal.putImage(named.path, album: 'August');
-      } else {
-        final dir =
-            await getDownloadsDirectory() ??
-            await getApplicationDocumentsDirectory();
-        await File(path).copy(
-          '${dir.path}/august-${item.media.id}.${item.video ? 'mp4' : _imageExt(path)}',
-        );
-      }
-      if (mounted) showToast(context, 'Saved');
-    } on Object {
-      if (mounted) showToast(context, "Couldn't save it");
-    }
+    final ok = await saveMedia([item]);
+    if (mounted) showToast(context, ok ? 'Saved' : "Couldn't save it");
   }
 
   Future<void> _share(ViewerItem item) async {
-    final path = item.media.path;
-    if (path == null) {
+    if (item.media.path == null) {
       showToast(context, "It isn't on this phone yet");
       return;
     }
     unawaited(HapticFeedback.selectionClick());
-    final ext = item.video ? 'mp4' : _imageExt(path);
-    final named = await File(path).copy(
-      '${(await getTemporaryDirectory()).path}/august-${item.media.id}.$ext',
-    );
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [
-          XFile(named.path, mimeType: item.video ? 'video/mp4' : 'image/$ext'),
-        ],
-      ),
-    );
-  }
-
-  /// The image's real type from its first bytes (files are kept without
-  /// an extension).
-  static String _imageExt(String path) {
-    final head = File(path).openSync()..setPositionSync(0);
-    final b = head.readSync(12);
-    head.closeSync();
-    if (b.length >= 3 && b[0] == 0xFF && b[1] == 0xD8) return 'jpeg';
-    if (b.length >= 4 && b[0] == 0x89 && b[1] == 0x50) return 'png';
-    if (b.length >= 12 && b[8] == 0x57 && b[9] == 0x45) return 'webp';
-    if (b.length >= 3 && b[0] == 0x47 && b[1] == 0x49) return 'gif';
-    return 'jpeg';
+    await shareMedia([item]);
   }
 
   @override
   Widget build(BuildContext context) {
-    final item = widget.items[_at];
+    final item = _items[_at];
     const fade = Duration(milliseconds: 200);
     // Full screen on black, whatever the theme: the picture edge to edge,
     // the header and actions floating over it on soft shades. Turning the
@@ -688,6 +682,115 @@ class _MediaViewerState extends State<MediaViewer> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A copy of [item]'s file named for what it is (files are kept without
+/// an extension), for the gallery or another app.
+Future<File> _named(ViewerItem item) async {
+  final path = item.media.path!;
+  final ext = item.video ? 'mp4' : _imageExt(path);
+  return File(path).copy(
+    '${(await getTemporaryDirectory()).path}/august-${item.media.id}.$ext',
+  );
+}
+
+/// The image's real type from its first bytes.
+String _imageExt(String path) {
+  final head = File(path).openSync()..setPositionSync(0);
+  final b = head.readSync(12);
+  head.closeSync();
+  if (b.length >= 3 && b[0] == 0xFF && b[1] == 0xD8) return 'jpeg';
+  if (b.length >= 4 && b[0] == 0x89 && b[1] == 0x50) return 'png';
+  if (b.length >= 12 && b[8] == 0x57 && b[9] == 0x45) return 'webp';
+  if (b.length >= 3 && b[0] == 0x47 && b[1] == 0x49) return 'gif';
+  return 'jpeg';
+}
+
+/// Saves [items] that are on this phone to the gallery (an "August"
+/// album; Downloads on a computer). False if any couldn't be.
+Future<bool> saveMedia(List<ViewerItem> items) async {
+  try {
+    if (Platform.isAndroid && !await Gal.hasPermission(toAlbum: true)) {
+      await Gal.requestPermission(toAlbum: true);
+    }
+    for (final item in items) {
+      if (item.media.path == null) continue;
+      final named = await _named(item);
+      if (Platform.isAndroid) {
+        item.video
+            ? await Gal.putVideo(named.path, album: 'August')
+            : await Gal.putImage(named.path, album: 'August');
+      } else {
+        final dir =
+            await getDownloadsDirectory() ??
+            await getApplicationDocumentsDirectory();
+        await named.copy('${dir.path}/${named.uri.pathSegments.last}');
+      }
+    }
+    return true;
+  } on Object {
+    return false;
+  }
+}
+
+/// Opens the share sheet with [items] that are on this phone.
+Future<void> shareMedia(List<ViewerItem> items) async {
+  final files = [
+    for (final item in items)
+      if (item.media.path != null)
+        XFile(
+          (await _named(item)).path,
+          mimeType: item.video
+              ? 'video/mp4'
+              : 'image/${_imageExt(item.media.path!)}',
+        ),
+  ];
+  if (files.isEmpty) return;
+  await SharePlus.instance.share(ShareParams(files: files));
+}
+
+/// A photo at full size on the black, with nothing standing in for it:
+/// the copy the chat already decoded shows at once (sharp enough at a
+/// glance), and the full one fades in over it. A video's [child] sits on
+/// top.
+class _Still extends StatelessWidget {
+  const _Still({this.path, this.child});
+
+  final String? path;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = path;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (p != null) ...[
+          Image(
+            image: ResizeImage(FileImage(File(p)), width: 1080),
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          ),
+          Image(
+            image: FileImage(File(p)),
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            frameBuilder: (context, img, frame, sync) => sync
+                ? img
+                : AnimatedOpacity(
+                    opacity: frame == null ? 0 : 1,
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOut,
+                    child: img,
+                  ),
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          ),
+        ],
+        ?child,
+      ],
     );
   }
 }

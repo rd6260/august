@@ -106,9 +106,13 @@ class Media {
     this.path,
     this.blob,
     this.blobKey,
+    this.gone = false,
   });
 
   final String id;
+
+  /// Deleted (by either of you): the message stays, saying so.
+  final bool gone;
 
   /// Stand-in art, until (or instead of) a real file.
   final int art;
@@ -137,7 +141,9 @@ class Media {
     String? blob,
     String? blobKey,
     double? aspect,
+    bool? gone,
   }) => Media(
+    gone: gone ?? this.gone,
     id: id,
     art: art,
     aspect: aspect ?? this.aspect,

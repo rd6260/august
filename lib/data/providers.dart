@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show File;
 
 import 'package:flutter/widgets.dart' show Widget;
 
@@ -664,6 +665,42 @@ class MessagesNotifier extends Notifier<List<Message>> {
     state = [...state, m];
     ref.read(chatRepositoryProvider).send(m);
     return m;
+  }
+
+  /// Deletes photos and videos ([media] ids, by message id) from this
+  /// phone: their files go, each message stays and says so. Your
+  /// person's copies are theirs to keep.
+  void deleteMedia(Map<String, List<String>> media) {
+    for (final MapEntry(key: id, value: ids) in media.entries) {
+      _remove(id, ids);
+    }
+  }
+
+  void _remove(String id, List<String> ids) {
+    final paths = <String>[];
+    state = [
+      for (final m in state)
+        if (m.id != id)
+          m
+        else
+          ids.fold(
+            m,
+            (m, mediaId) => _withMedia(m, mediaId, (x) {
+              if (x.path case final p?) paths.add(p);
+              return Media(
+                id: x.id,
+                art: x.art,
+                aspect: x.aspect,
+                bytes: x.bytes,
+                duration: x.duration,
+                gone: true,
+              );
+            }),
+          ),
+    ];
+    for (final p in paths) {
+      File(p).delete().ignore();
+    }
   }
 
   /// Your reaction: tapping the same one again takes it back.

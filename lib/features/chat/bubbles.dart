@@ -158,11 +158,8 @@ class MessageView extends StatelessWidget {
     final width = MediaQuery.sizeOf(context).width;
     final bare = switch (m.body) {
       StickerBody(:final sticker) => _StickerMessage(m, sticker),
-      RoundVideoBody(:final video, :final playing) => _RoundVideo(
-        m,
-        video,
-        playing: playing,
-      ),
+      RoundVideoBody(:final video, :final playing) when !video.gone =>
+        _RoundVideo(m, video, playing: playing),
       TextBody(:final text) when (m.body as TextBody).emojiOnly => _EmojiOnly(
         m,
         text,
@@ -205,7 +202,8 @@ class MessageView extends StatelessWidget {
           bottomLeft: Radius.circular(m.fromMe ? 20 : 6),
           bottomRight: Radius.circular(m.fromMe ? 6 : 20),
         ),
-        RoundVideoBody() when m.reply == null => null,
+        RoundVideoBody(:final video) when m.reply == null && !video.gone =>
+          null,
         _ when bare is _Bubble => BorderRadius.circular(20),
         _ => BorderRadius.circular(14),
       }
@@ -376,7 +374,8 @@ class _Bubble extends StatelessWidget {
   final bool playing;
 
   bool get _media =>
-      m.body is PhotoBody || m.body is VideoBody || m.body is MemeBody;
+      !_gone(m.body) &&
+      (m.body is PhotoBody || m.body is VideoBody || m.body is MemeBody);
 
   @override
   Widget build(BuildContext context) {
@@ -441,11 +440,16 @@ class _Bubble extends StatelessWidget {
   }
 
   Widget _content(BuildContext context) {
+    if (_gone(m.body)) return _Deleted(m);
     return switch (m.body) {
       TextBody(:final text) => _TextContent(m, text),
       PhotoBody(:final photos, :final caption) => _Photos(
         m,
-        photos,
+        // Those deleted leave the album; a tap opens the one tapped.
+        [
+          for (final p in photos)
+            if (!p.gone) p,
+        ],
         caption: caption,
         partner: partner,
         onOpen: (i) => actions.onOpenMedia?.call(m, i),
@@ -2247,6 +2251,56 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
             ),
           ),
           Transform.translate(offset: Offset(_dx, 0), child: widget.child),
+        ],
+      ),
+    );
+  }
+}
+
+/// Every photo or video in [b] deleted (and there was one).
+bool _gone(Body b) => switch (b) {
+  PhotoBody(:final photos) => photos.isNotEmpty && photos.every((p) => p.gone),
+  VideoBody(:final video) || RoundVideoBody(:final video) => video.gone,
+  _ => false,
+};
+
+/// Where a deleted photo or video was: a quiet line saying so.
+class _Deleted extends StatelessWidget {
+  const _Deleted(this.m);
+
+  final Message m;
+
+  @override
+  Widget build(BuildContext context) {
+    final what = switch (m.body) {
+      PhotoBody(:final photos) when photos.length > 1 => 'Photos deleted',
+      PhotoBody() => 'Photo deleted',
+      RoundVideoBody() => 'Round video deleted',
+      _ => 'Video deleted',
+    };
+    final soft = DefaultTextStyle.of(context).style.color
+        ?.withValues(alpha: 0.6);
+    return IntrinsicWidth(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              VIconView(VIcon.trash, size: 16, color: soft),
+              const SizedBox(width: 6),
+              Text(
+                what,
+                style: VText.inter(
+                  15,
+                  height: 1.4,
+                ).copyWith(fontStyle: FontStyle.italic, color: soft),
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Align(alignment: Alignment.centerRight, child: _Meta(m)),
         ],
       ),
     );

@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -22,6 +24,10 @@ import '../common/overlay.dart';
 import '../common/skeleton.dart';
 import '../common/video_frame.dart';
 import '../media/media_viewer.dart';
+import '../common/drop_menu.dart';
+import '../common/toast.dart';
+import '../doodles/doodles_page.dart' show showConfirm;
+import 'stats_page.dart';
 
 /// Every photo and video in the chat, newest first.
 List<ViewerItem> _sharedMedia(WidgetRef ref) {
@@ -43,6 +49,11 @@ void _view(BuildContext context, List<ViewerItem> newest, int i) =>
         start: newest.length - 1 - i,
         // A video starts playing as it opens.
         autoplay: true,
+        onDelete: (item) => ProviderScope.containerOf(context, listen: false)
+            .read(messagesProvider.notifier)
+            .deleteMedia({
+              item.message!.id: [item.media.id],
+            }),
         // Back to the chat tab, everything over it closed, then to the
         // message.
         onReveal: (item) {
@@ -88,6 +99,7 @@ class SpacePage extends ConsumerWidget {
           ),
         ),
         children: [
+          const UsCard(),
           const _RemindersCard(),
           _MediaCard(
             media: media,
@@ -180,8 +192,86 @@ class _MediaCard extends StatelessWidget {
 }
 
 /// All the media from the chat, newest first, by month.
-class AllMediaPage extends ConsumerWidget {
+class AllMediaPage extends ConsumerStatefulWidget {
   const AllMediaPage({super.key});
+
+  @override
+  ConsumerState<AllMediaPage> createState() => _AllMediaPageState();
+}
+
+/// A long press starts picking: taps then pick and unpick, and ⋯ shares,
+/// saves or deletes what's picked.
+class _AllMediaPageState extends ConsumerState<AllMediaPage> {
+  /// Picked, by message id and media id; null when not picking.
+  Set<(String, String)>? _picked;
+
+  static (String, String) _key(ViewerItem it) =>
+      (it.message?.id ?? '', it.media.id);
+
+  void _flip(ViewerItem it) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      final picked = _picked ??= {};
+      if (!picked.remove(_key(it))) picked.add(_key(it));
+      if (picked.isEmpty) _picked = null;
+    });
+  }
+
+  Future<void> _menu(Rect anchor, List<ViewerItem> media) async {
+    final picked = _picked;
+    if (picked == null) return;
+    final items = [
+      for (final m in media)
+        if (picked.contains(_key(m))) m,
+    ];
+    final pick = await showDropMenu<String>(
+      context,
+      anchor: anchor,
+      items: const [
+        DropItem('share', 'Share', VIcon.share),
+        DropItem('save', 'Save', VIcon.download),
+        DropItem('delete', 'Delete', VIcon.trash),
+      ],
+    );
+    if (!mounted || pick == null) return;
+    final here = items.where((i) => i.media.path != null).toList();
+    switch (pick) {
+      case 'share':
+        if (here.isEmpty) {
+          showToast(context, "They aren't on this phone yet");
+          return;
+        }
+        await shareMedia(here);
+      case 'save':
+        if (here.isEmpty) {
+          showToast(context, "They aren't on this phone yet");
+          return;
+        }
+        final ok = await saveMedia(here);
+        if (!mounted) return;
+        showToast(context, ok ? 'Saved' : "Couldn't save them");
+        setState(() => _picked = null);
+      case 'delete':
+        final n = items.length;
+        final yes = await showConfirm(
+          context,
+          title: n == 1 ? 'Delete 1 item?' : 'Delete $n items?',
+          body:
+              'They go from this phone. Their messages stay in the chat, '
+              'saying they were deleted; your person’s copies stay on theirs.',
+          yes: 'Delete',
+        );
+        if (yes != true || !mounted) return;
+        final byMessage = <String, List<String>>{};
+        for (final it in items) {
+          final id = it.message?.id;
+          if (id != null) (byMessage[id] ??= []).add(it.media.id);
+        }
+        ref.read(messagesProvider.notifier).deleteMedia(byMessage);
+        unawaited(HapticFeedback.mediumImpact());
+        setState(() => _picked = null);
+    }
+  }
 
   static const _months = [
     'January',
@@ -199,9 +289,10 @@ class AllMediaPage extends ConsumerWidget {
   ];
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final media = _sharedMedia(ref);
     final ink = VInk.of(context);
+    final picked = _picked;
     // Consecutive runs of the same month (the list is newest first).
     final months = <(String, int, int)>[];
     for (var i = 0; i < media.length; i++) {
@@ -213,36 +304,84 @@ class AllMediaPage extends ConsumerWidget {
         months.last = (label, months.last.$2, i + 1);
       }
     }
-    return VDetailPage(
-      backLabel: 'Space',
-      title: 'Media',
-      children: [
-        if (media.isEmpty)
-          Text(
-            'Photos and videos you send each other show up here.',
-            style: VText.body.copyWith(color: ink.withValues(alpha: 0.6)),
-          ),
-        for (final (label, from, to) in months)
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
-                child: Text(
-                  label.toUpperCase(),
-                  style: VText.eyebrow.copyWith(
-                    color: ink.withValues(alpha: 0.55),
+    return PopScope(
+      // Back while picking stops picking.
+      canPop: picked == null,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) setState(() => _picked = null);
+      },
+      child: VDetailPage(
+        backLabel: 'Space',
+        title: picked == null
+            ? 'Media'
+            : picked.length == 1
+            ? '1 selected'
+            : '${picked.length} selected',
+        action: picked == null
+            ? null
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  VPill('Cancel', onTap: () => setState(() => _picked = null)),
+                  const SizedBox(width: 8),
+                  Builder(
+                    builder: (b) => Semantics(
+                      button: true,
+                      label: 'More',
+                      child: VCircleButton(
+                        icon: VIcon.more,
+                        size: 40,
+                        onTap: () {
+                          final box = b.findRenderObject()! as RenderBox;
+                          unawaited(
+                            _menu(
+                              box.localToGlobal(Offset.zero) & box.size,
+                              media,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+        children: [
+          if (media.isEmpty)
+            Text(
+              'Photos and videos you send each other show up here.',
+              style: VText.body.copyWith(color: ink.withValues(alpha: 0.6)),
+            ),
+          for (final (label, from, to) in months)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+                  child: Text(
+                    label.toUpperCase(),
+                    style: VText.eyebrow.copyWith(
+                      color: ink.withValues(alpha: 0.55),
+                    ),
                   ),
                 ),
-              ),
-              MediaGrid(
-                items: media.sublist(from, to),
-                columns: 3,
-                onOpen: (i) => _view(context, media, from + i),
-              ),
-            ],
-          ),
-      ],
+                MediaGrid(
+                  items: media.sublist(from, to),
+                  columns: 3,
+                  picked: picked == null
+                      ? null
+                      : {
+                          for (var i = from; i < to; i++)
+                            if (picked.contains(_key(media[i]))) i - from,
+                        },
+                  onOpen: (i) => picked == null
+                      ? _view(context, media, from + i)
+                      : _flip(media[from + i]),
+                  onHold: (i) => _flip(media[from + i]),
+                ),
+              ],
+            ),
+        ],
+      ),
     );
   }
 }
@@ -254,11 +393,19 @@ class MediaGrid extends StatelessWidget {
     required this.items,
     required this.columns,
     required this.onOpen,
+    this.onHold,
+    this.picked,
   });
 
   final List<ViewerItem> items;
   final int columns;
   final void Function(int i) onOpen;
+
+  /// A long press (starts picking).
+  final void Function(int i)? onHold;
+
+  /// Picking: those picked (null when not).
+  final Set<int>? picked;
 
   @override
   Widget build(BuildContext context) => GridView.builder(
@@ -271,15 +418,24 @@ class MediaGrid extends StatelessWidget {
       crossAxisSpacing: 4,
     ),
     itemCount: items.length,
-    itemBuilder: (context, i) => _Thumb(items[i], onTap: () => onOpen(i)),
+    itemBuilder: (context, i) => _Thumb(
+      items[i],
+      onTap: () => onOpen(i),
+      onHold: onHold == null ? null : () => onHold?.call(i),
+      picked: picked?.contains(i),
+    ),
   );
 }
 
 class _Thumb extends StatelessWidget {
-  const _Thumb(this.item, {required this.onTap});
+  const _Thumb(this.item, {required this.onTap, this.onHold, this.picked});
 
   final ViewerItem item;
   final VoidCallback onTap;
+  final VoidCallback? onHold;
+
+  /// Picking: whether this one is (null when not picking).
+  final bool? picked;
 
   static String _length(Duration d) =>
       '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
@@ -298,8 +454,10 @@ class _Thumb extends StatelessWidget {
     return Semantics(
       button: true,
       label: '${length == null ? 'Photo' : 'Video'} from ${item.from}',
+      selected: picked ?? false,
       child: GestureDetector(
         onTap: onTap,
+        onLongPress: onHold,
         child: LayoutBuilder(
           builder: (context, box) {
             final px = (box.maxWidth * MediaQuery.devicePixelRatioOf(context))
@@ -373,6 +531,40 @@ class _Thumb extends StatelessWidget {
                             ),
                           ),
                   ),
+                // Picking: a ring in the corner, filled and the tile
+                // dimmed once picked.
+                if (picked case final on?) ...[
+                  if (on)
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: radius,
+                        color: VColors.black.withValues(alpha: 0.35),
+                      ),
+                    ),
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 140),
+                      width: 22,
+                      height: 22,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: on
+                            ? VColors.white
+                            : VColors.black.withValues(alpha: 0.25),
+                        border: Border.all(color: VColors.white, width: 1.5),
+                      ),
+                      child: on
+                          ? const VIconView(
+                              VIcon.check,
+                              size: 14,
+                              color: VColors.black,
+                            )
+                          : null,
+                    ),
+                  ),
+                ],
               ],
             );
           },

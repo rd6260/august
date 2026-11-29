@@ -383,6 +383,7 @@ abstract final class Wire {
     'blob': ?m.blob,
     'k': ?m.blobKey,
     if (local) 'path': ?m.path,
+    if (m.gone) 'gone': true,
   };
 
   static Media _toMedia(Map<String, Object?> j) => Media(
@@ -396,6 +397,7 @@ abstract final class Wire {
     blob: j['blob'] as String?,
     blobKey: j['k'] as String?,
     path: j['path'] as String?,
+    gone: j['gone'] as bool? ?? false,
   );
 
   static Map<String, Object?> fromDoodleOp(DoodleOp op) => switch (op) {

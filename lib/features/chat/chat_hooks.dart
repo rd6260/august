@@ -138,6 +138,9 @@ class ChatHooks {
       (_) => MediaViewer(
         items: items,
         start: (before + index).clamp(0, items.length - 1),
+        onDelete: (item) => ref.read(messagesProvider.notifier).deleteMedia({
+          item.message!.id: [item.media.id],
+        }),
         onReply: onReply == null
             ? null
             : (item) {
