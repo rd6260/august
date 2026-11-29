@@ -294,18 +294,32 @@ class AugustApi {
   Future<void> deleteBlob(String key) =>
       _call('DELETE', '/v1/blobs?key=${Uri.encodeQueryComponent(key)}');
 
-  /// Live mail, pushed by Neon Realtime through the API. The stream ends
-  /// when the socket drops; the caller reconnects.
-  Future<Stream<Mail>> live() async {
+  /// The live socket: mail pushed by Neon Realtime through the API, and
+  /// the partner's presence; and this phone's own presence going up
+  /// ([Live.send]). The stream ends when the socket drops; the caller
+  /// reconnects.
+  Future<Live> live() async {
     final token = await auth.token();
     final uri = Uri.parse('${base.replaceFirst(RegExp('^http'), 'ws')}/v1/live')
         .replace(queryParameters: {'token': token});
     final socket = WebSocketChannel.connect(uri);
     await socket.ready.timeout(const Duration(seconds: 20));
-    return socket.stream
+    final events = socket.stream
         .map((e) => (jsonDecode(e as String) as Map).cast<String, Object?>())
-        .where((j) => j['type'] == 'mail')
-        .map(Mail.fromJson);
+        .map<LiveEvent?>(
+          (j) => switch (j['type']) {
+            'mail' => LiveMail(Mail.fromJson(j)),
+            'presence' => LivePresence(
+              here: j['here'] as bool? ?? false,
+              hidden: j['hidden'] as bool? ?? false,
+              age: (j['age'] as num?)?.toInt(),
+            ),
+            _ => null,
+          },
+        )
+        .where((e) => e != null)
+        .cast<LiveEvent>();
+    return Live._(events, socket.sink);
   }
 
   Future<Map<String, Object?>> _call(
@@ -363,6 +377,43 @@ class AugustApi {
       throw NetError(0, '$e');
     }
   }
+}
+
+/// The live socket ([AugustApi.live]).
+class Live {
+  Live._(this.events, this._sink);
+
+  final Stream<LiveEvent> events;
+  final WebSocketSink _sink;
+
+  /// Sends [j] up the socket (presence); dropped if it's closed.
+  void send(Map<String, Object?> j) {
+    try {
+      _sink.add(jsonEncode(j));
+    } on Object {
+      // Closed: the reconnect says it again.
+    }
+  }
+
+  Future<void> close() => _sink.close();
+}
+
+sealed class LiveEvent {
+  const LiveEvent();
+}
+
+class LiveMail extends LiveEvent {
+  const LiveMail(this.mail);
+  final Mail mail;
+}
+
+/// The partner: on August's screen now ([here]), as of [age] ms ago (null:
+/// never), or [hidden] (one of you doesn't share last seen).
+class LivePresence extends LiveEvent {
+  const LivePresence({required this.here, required this.hidden, this.age});
+  final bool here;
+  final bool hidden;
+  final int? age;
 }
 
 /// A download ended early on purpose ([AugustApi.downloadTo]'s stop).

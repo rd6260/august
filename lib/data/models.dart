@@ -22,8 +22,10 @@ class Person {
       );
 }
 
-/// Where the partner is right now (A8).
-enum Presence { online, typing, away }
+/// Where the partner is right now (A8): on August's screen ([online]),
+/// typing there, not there ([away], with [Pairing.lastSeen]), or [hidden]
+/// (one of you doesn't share last seen).
+enum Presence { online, typing, away, hidden }
 
 /// The pairing: you, your person, and how you're connected.
 class Pairing {
@@ -54,13 +56,14 @@ class Pairing {
     Person? partner,
     Presence? presence,
     DateTime? lastSeen,
+    bool clearLastSeen = false,
   }) => Pairing(
     me: me ?? this.me,
     partner: partner ?? this.partner,
     since: since,
     securityCode: securityCode,
     presence: presence ?? this.presence,
-    lastSeen: lastSeen ?? this.lastSeen,
+    lastSeen: clearLastSeen ? null : lastSeen ?? this.lastSeen,
     waitingOnServer: waitingOnServer,
   );
 }
@@ -829,6 +832,7 @@ class AppSettings {
     this.lockAfter = LockAfter.s30,
     this.hideInRecents = false,
     this.solidPanels = false,
+    this.shareLastSeen = true,
   });
 
   final bool enterSends;
@@ -842,6 +846,10 @@ class AppSettings {
   /// Sheets, cards and the composer solid, not see-through.
   final bool solidPanels;
 
+  /// Your person sees when you're on August, and when you last were. Off,
+  /// neither of you sees the other's.
+  final bool shareLastSeen;
+
   Map<String, Object?> toJson() => {
     'enterSends': enterSends,
     'autoplayGifs': autoplayGifs,
@@ -851,6 +859,7 @@ class AppSettings {
     'lockAfter': lockAfter.name,
     'hideInRecents': hideInRecents,
     'solidPanels': solidPanels,
+    'shareLastSeen': shareLastSeen,
   };
 
   factory AppSettings.fromJson(Map<String, Object?> j) {
@@ -865,6 +874,7 @@ class AppSettings {
       lockAfter: LockAfter.values.asNameMap()[j['lockAfter']] ?? d.lockAfter,
       hideInRecents: j['hideInRecents'] as bool? ?? d.hideInRecents,
       solidPanels: j['solidPanels'] as bool? ?? d.solidPanels,
+      shareLastSeen: j['shareLastSeen'] as bool? ?? d.shareLastSeen,
     );
   }
 
@@ -877,6 +887,7 @@ class AppSettings {
     LockAfter? lockAfter,
     bool? hideInRecents,
     bool? solidPanels,
+    bool? shareLastSeen,
   }) => AppSettings(
     enterSends: enterSends ?? this.enterSends,
     autoplayGifs: autoplayGifs ?? this.autoplayGifs,
@@ -886,5 +897,6 @@ class AppSettings {
     lockAfter: lockAfter ?? this.lockAfter,
     hideInRecents: hideInRecents ?? this.hideInRecents,
     solidPanels: solidPanels ?? this.solidPanels,
+    shareLastSeen: shareLastSeen ?? this.shareLastSeen,
   );
 }

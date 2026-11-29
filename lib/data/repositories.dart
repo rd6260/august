@@ -52,6 +52,20 @@ class DeliveryUpdate extends ChatEvent {
   final Delivery delivery;
 }
 
+/// The partner came onto August's screen or left it ([here]; [lastSeen]:
+/// when they were last there, if known), or [hidden]: one of you doesn't
+/// share last seen.
+class PresenceChanged extends ChatEvent {
+  const PresenceChanged({
+    required this.here,
+    this.lastSeen,
+    this.hidden = false,
+  });
+  final bool here;
+  final DateTime? lastSeen;
+  final bool hidden;
+}
+
 /// The partner started or stopped typing.
 class TypingChanged extends ChatEvent {
   const TypingChanged(this.typing);

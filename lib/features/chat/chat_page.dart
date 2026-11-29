@@ -18,6 +18,7 @@ import '../../net/updater.dart';
 import '../settings/update.dart';
 import '../../mock/mock_data.dart';
 import '../common/avatar.dart';
+import '../common/last_seen.dart';
 import '../common/parts.dart';
 import '../common/toast.dart';
 import '../moments/moment_flight.dart';
@@ -717,22 +718,28 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Online only while their August is on screen; the moment it isn't,
+    // when they last were. Nothing when one of you doesn't share it.
     final status = switch (presence) {
       Presence.online => 'online',
       Presence.typing => 'typing…',
       Presence.away =>
-        lastSeen == null ? 'away' : 'last seen ${_ago(lastSeen!)}',
+        lastSeen == null ? '' : 'last seen ${lastSeenWhen(lastSeen!)}',
+      Presence.hidden => '',
     };
     return Row(
       children: [
-        Avatar(partner, online: presence != Presence.away),
+        Avatar(
+          partner,
+          online: presence == Presence.online || presence == Presence.typing,
+        ),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(partner.name, style: VText.inter(16, weight: 600)),
-              Text(status, style: VText.secondary),
+              if (status.isNotEmpty) DotNumbers(status, style: VText.secondary),
             ],
           ),
         ),
@@ -771,12 +778,6 @@ class _Header extends StatelessWidget {
         ),
       ],
     );
-  }
-
-  static String _ago(DateTime t) {
-    final now = DateTime.now();
-    if (now.difference(t).inDays >= 1) return 'yesterday';
-    return hhmm(t);
   }
 }
 

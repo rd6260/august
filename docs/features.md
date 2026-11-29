@@ -37,7 +37,7 @@ Code: `features/onboarding/` (`onboarding_pages.dart`, `pair_card.dart`, `step_p
 
 <img src="renders/chat_night.webp" width="24%" alt="Chat, night"> <img src="renders/chat_paper.webp" width="24%" alt="Chat, paper"> <img src="renders/chat_up1400_night.webp" width="24%" alt="Photos, a video and a song"> <img src="renders/actions_night.webp" width="24%" alt="Message actions">
 
-**Header:** avatar, name, presence or typing, voice call, video call, and poke (long-press for the picker).
+**Header:** avatar, name, presence or typing, voice call, video call, and poke (long-press for the picker). Presence says "online" (and the avatar's dot shows) only while their August is on screen; the moment it isn't, "last seen 14:32" ("yesterday 22:10", "Fri 22:10", then the date), its numbers in the dot font. With **Share last seen** off on either phone (Settings › Privacy), nothing shows. How it works: [Delivery › Presence](delivery.md).
 
 **Bubbles** (`features/chat/bubbles.dart`):
 
@@ -226,7 +226,7 @@ Opened from the settings button on Space.
 | Section | Has |
 | --- | --- |
 | You | Name and picture, sent sealed to your partner |
-| Partner | Paired since, last seen, the security code, Their new phone (re-pair), messages waiting on the server, Unpair |
+| Partner | Paired since, last seen (Online, a time, or Not shared), the security code, Their new phone (re-pair), messages waiting on the server, Unpair |
 | Chat | Enter sends, Autoplay GIFs, Download media |
 | Look | Solid panels (cards and composer solid instead of see-through) |
 | Notifications | Message previews, per-moment sounds, and the background check's status with Fix |

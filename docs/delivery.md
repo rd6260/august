@@ -63,7 +63,8 @@ The server only sees the kind. Inside, `lib/net/wire.dart` defines the plaintext
 - **Live socket:** it connects to `/v1/live?token=<jwt>`, catches up with `GET /v1/mail`, then listens. When the socket drops it backs off (2 s, doubling up to 30 s) and reconnects.
 - **Safety-net poll:** it catches up every 30 s too, because Realtime doesn't promise every change.
 - **Push while open:** an FCM message calls `backend.wake`, which catches up at once.
-- **Typing and presence:** typing travels as mail, so "online" means "typing recently or connected". There's no separate presence channel.
+- **Typing:** travels as mail. A "typing" lapses after 7 s unless renewed (the phone renews it every 4 s), so a lost "stopped" doesn't stick.
+- **Presence ("online", "last seen"):** rides the live socket. The phone says `here` when August comes on screen, `gone` the moment it leaves (background, screen off, closed; a notification shade over it still counts as here), and beats every 5 s while on screen. The server keeps `here`/`seen_at` per member and pushes the partner's changes through Realtime (about 0.1–0.3 s). "Online" holds only 12 s past the last word, on the server and on the other phone, so a crash or lost signal turns into "last seen" within about 12 s. **Share last seen** (Settings › Privacy) off on either phone hides it for both; the server then only says `hidden`.
 - **Seen:** while the chat is on screen, new messages are marked seen straight away.
 
 ## While August is in the background

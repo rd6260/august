@@ -15,6 +15,7 @@ import 'auth.dart';
 import 'config.dart';
 import 'crypto.dart';
 import 'local_store.dart';
+import 'presence.dart';
 import 'vault.dart';
 import 'wire.dart';
 
@@ -54,6 +55,9 @@ class NeonBackend {
 
   /// Set by the open chat: a push arrived, so look for mail now.
   void Function()? wake;
+
+  /// Set by the open chat: the settings changed (sharing last seen).
+  void Function()? settingsChanged;
 
   /// The phone's gallery and camera; null keeps the mock pages.
   MediaSource? media;
@@ -199,7 +203,7 @@ class NeonBackend {
       voiceProvider.overrideWithValue(voice),
       callLinkProvider.overrideWithValue(calls),
       askNotificationsProvider.overrideWithValue(() => askNotifications()),
-      settingsProvider.overrideWith(() => _StoredSettings(store)),
+      settingsProvider.overrideWith(() => _StoredSettings(store, this)),
       sessionProvider.overrideWith(
         () => _StoredSession(
           vault,
@@ -304,19 +308,25 @@ class _StoredStickers implements StickerRepository {
 
 /// Local settings, kept with the conversation.
 class _StoredSettings extends SettingsNotifier {
-  _StoredSettings(this._store);
+  _StoredSettings(this._store, this._backend);
   final LocalStore _store;
+  final NeonBackend _backend;
 
   @override
   AppSettings build() => _store.settings;
 
   @override
   void update(AppSettings Function(AppSettings) f) {
+    final before = state.shareLastSeen;
     super.update(f);
     _store
       ..settings = state
       ..changed();
+    if (state.shareLastSeen != before) _onShare?.call();
   }
+
+  /// The chat's: tells the server at once.
+  void Function()? get _onShare => _backend.settingsChanged;
 }
 
 /// The session, with the app lock kept in the Keystore.
@@ -444,19 +454,65 @@ class NeonPairRepository implements PairRepository {
 class NeonChatRepository implements ChatRepository {
   NeonChatRepository(this.b) {
     b.wake = () => unawaited(_catchUp());
-    // Back on screen: what came in meanwhile has been seen now.
-    _life = AppLifecycleListener(onResume: () => unawaited(_markSeen()));
+    b.settingsChanged = _sayWhere;
+    _life = AppLifecycleListener(
+      onStateChange: (s) {
+        switch (s) {
+          case AppLifecycleState.resumed:
+            // Back on screen: what came in meanwhile has been seen now.
+            unawaited(_markSeen());
+            _sayWhere();
+          // Gone from the screen (to the background, screen off, closed):
+          // said the moment it happens. A notification shade or a system
+          // dialog over August (inactive) still counts as here.
+          case AppLifecycleState.hidden ||
+              AppLifecycleState.paused ||
+              AppLifecycleState.detached:
+            _sayWhere();
+          case AppLifecycleState.inactive:
+            break;
+        }
+      },
+    );
     unawaited(_run());
   }
 
   late final AppLifecycleListener _life;
+
+  /// The live socket, while it's up.
+  Live? _socket;
+
+  /// While August is on screen: "still here" every 5 s (their phone holds
+  /// "online" 12 s past the last one).
+  Timer? _beat;
+
+  /// The partner's presence, from the server.
+  late final _theirs = TheirPresence(_emit);
+
+  bool get _onScreen =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  /// Tells the server whether August is on this phone's screen, and
+  /// whether it shares that; on screen, beats every 5 s.
+  void _sayWhere() {
+    final share = b.store.settings.shareLastSeen;
+    final here = _onScreen;
+    _socket?.send({'type': here ? 'here' : 'gone', 'share': share});
+    _beat?.cancel();
+    _beat = here
+        ? Timer.periodic(
+            const Duration(seconds: 5),
+            (_) => _socket?.send({'type': 'beat', 'share': share}),
+          )
+        : null;
+  }
 
   final NeonBackend b;
   final _events = StreamController<ChatEvent>.broadcast();
   final _seen = <String>{};
   var _closed = false;
   var _online = true;
-  StreamSubscription<Mail>? _live;
+  StreamSubscription<LiveEvent>? _live;
   Timer? _poll;
   DateTime _typingSent = DateTime.fromMillisecondsSinceEpoch(0);
   String? _pushToken;
@@ -503,16 +559,23 @@ class NeonChatRepository implements ChatRepository {
         await _registerPush();
         await _catchUp();
         final done = Completer<void>();
-        final stream = await b.api.live();
+        final live = await b.api.live();
+        _socket = live;
         _setOnline(true);
         wait = const Duration(seconds: 2);
-        _live = stream.listen(
-          (m) => _handle([m]),
+        _live = live.events.listen(
+          (e) => switch (e) {
+            LiveMail(:final mail) => unawaited(_handle([mail])),
+            final LivePresence p => _theirs.update(p),
+          },
           onDone: done.complete,
           onError: (Object _) => done.complete(),
           cancelOnError: true,
         );
+        // Connected: where this phone is, straight away.
+        _sayWhere();
         await done.future;
+        _socket = null;
       } on Object {
         _setOnline(false);
       }
@@ -1090,7 +1153,13 @@ class NeonChatRepository implements ChatRepository {
   void dispose() {
     _closed = true;
     _life.dispose();
+    _beat?.cancel();
+    _theirs.dispose();
+    // Leaving for good (unpaired, signed out): gone.
+    _socket?.send({'type': 'gone', 'share': b.store.settings.shareLastSeen});
+    unawaited(_socket?.close());
     b.wake = null;
+    b.settingsChanged = null;
     _poll?.cancel();
     unawaited(_live?.cancel());
     unawaited(_events.close());

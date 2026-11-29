@@ -270,6 +270,14 @@ class SettingsPage extends ConsumerWidget {
               ),
             ],
             VListRow(
+              title: 'Share last seen',
+              subtitle: 'Off: neither of you sees when the other is on August',
+              trailing: VSwitch(
+                value: settings.shareLastSeen,
+                onChanged: (v) => s.update((x) => x.copyWith(shareLastSeen: v)),
+              ),
+            ),
+            VListRow(
               title: 'Hide in recent apps',
               subtitle: 'Also blocks screenshots of August',
               trailing: VSwitch(

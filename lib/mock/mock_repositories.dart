@@ -125,7 +125,12 @@ class MockChatRepository implements ChatRepository {
       return;
     }
     if (body is! TextBody || _replies++ % 2 == 1) return;
-    _after(replyDelay, () => _events.add(const TypingChanged(true)));
+    // She opens August (online), then types.
+    _after(replyDelay, () {
+      _events
+        ..add(const PresenceChanged(here: true))
+        ..add(const TypingChanged(true));
+    });
     _after(replyDelay * 2, () {
       _events.add(const TypingChanged(false));
       _events.add(

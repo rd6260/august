@@ -7,7 +7,7 @@ One Neon branch, declared in `neon.ts`. **The server never sees plaintext**: bod
 | Managed Auth | A hidden email/password account per phone. The app sends its 15-minute JWT to the API, which checks it against the branch's JWKS |
 | Postgres | `couples`, `members` (name, X25519 public key, FCM token), `invites`, and `mailbox` (sealed envelopes, deleted on ack). Schema: `db/schema.sql` |
 | Function `api` | `src/api.ts` (Hono). Every route the phones call |
-| Realtime | `/v1/live` subscribes to the member's mailbox rows and pushes each new one over a WebSocket |
+| Realtime | `/v1/live` subscribes to the member's mailbox rows and pushes each new one over a WebSocket, and to the couple's `members` rows for presence |
 | Object storage | The private bucket `assets`: sealed media under `c/<couple>/<uuid>`, through presigned URLs |
 | Firebase (outside Neon) | `src/push.ts`: data-only FCM HTTP v1 pushes, signed with a service account |
 
@@ -50,7 +50,11 @@ erDiagram
             uuid couple_id FK
             timestamptz joined_at
             text fcm_token
-            bool widget }
+            bool widget
+            bool here "August on screen"
+            timestamptz seen_at "last word from the phone"
+            text here_conn "the socket that said here"
+            bool share_seen }
   invites { text code PK
             text creator FK
             timestamptz expires_at }
@@ -82,7 +86,7 @@ Everything under `/v1` needs `Authorization: Bearer <jwt>`, or `?token=<jwt>` on
 | `POST` | `/v1/mail` | `{id, kind, body}` to your partner. Idempotent on `id`. Pushes for `msg`, `moment` and `call` |
 | `GET` | `/v1/mail` | Up to 500 waiting envelopes, oldest first (catch-up and the background check) |
 | `POST` | `/v1/mail/ack` | `{ids}`: delete delivered envelopes. Also drops anything over 30 days old |
-| `GET` | `/v1/live` | WebSocket. Sends `{"type":"mail",…}` for each new envelope, `{"type":"ping"}` every 25 s, `{"type":"state"}` on Realtime changes, and `{"type":"poll"}` when Realtime isn't configured |
+| `GET` | `/v1/live` | WebSocket. Sends `{"type":"mail",…}` for each new envelope, `{"type":"ping"}` every 25 s, `{"type":"state"}` on Realtime changes, `{"type":"poll"}` when Realtime isn't configured, and the partner's presence: `{"type":"presence","here","age"}` (`age`: ms since the server last heard from them) or `{"type":"presence","hidden":true}` when either doesn't share last seen. Takes the phone's own: `{"type":"here"}` on screen, `{"type":"gone"}` the moment it leaves, `{"type":"beat"}` every 5 s while on screen, each with `share`. "Here" counts only while the last word is under 12 s old, so a crash or lost signal reads as gone quickly (the platform reports dropped sockets late, so the close isn't relied on) |
 | `POST` | `/v1/blobs` | A new key under your couple and a presigned PUT URL (10 minutes) |
 | `GET` | `/v1/blobs?key=` | A presigned GET URL for a key under your couple |
 | `DELETE` | `/v1/blobs?key=` | Delete a blob once it's been fetched |

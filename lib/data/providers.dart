@@ -330,8 +330,43 @@ class PairingNotifier extends Notifier<Pairing> {
 
   void set(Pairing p) => state = p;
 
-  void setPresence(Presence p) =>
-      state = state.copyWith(presence: p, lastSeen: DateTime.now());
+  // What makes up [Pairing.presence]: typing shows over the rest.
+  late bool _here = state.presence == Presence.online;
+  bool _hidden = false;
+  bool _typing = false;
+  Timer? _typingEnds;
+
+  void _show() => state = state.copyWith(
+    presence: _typing
+        ? Presence.typing
+        : _hidden
+        ? Presence.hidden
+        : _here
+        ? Presence.online
+        : Presence.away,
+  );
+
+  /// They came onto August's screen or left it ([lastSeen]: when they were
+  /// last there), or [hidden]: one of you doesn't share last seen.
+  void seen({required bool here, DateTime? lastSeen, bool hidden = false}) {
+    _here = here;
+    _hidden = hidden;
+    state = hidden
+        ? state.copyWith(clearLastSeen: true)
+        : state.copyWith(lastSeen: lastSeen);
+    _show();
+  }
+
+  /// They started or stopped typing. A "typing" lasts 7 s unless renewed
+  /// (they renew it every 4 s), so a lost "stopped" doesn't stick.
+  void typing(bool on) {
+    _typingEnds?.cancel();
+    _typing = on;
+    if (on) {
+      _typingEnds = Timer(const Duration(seconds: 7), () => typing(false));
+    }
+    _show();
+  }
 
   void rename(String name) =>
       state = state.copyWith(me: state.me.copyWith(name: name));
@@ -379,9 +414,11 @@ class MessagesNotifier extends Notifier<List<Message>> {
             m.id == id ? m.copyWith(delivery: delivery) : m,
         ];
       case TypingChanged(:final typing):
+        ref.read(pairingProvider.notifier).typing(typing);
+      case PresenceChanged(:final here, :final lastSeen, :final hidden):
         ref
             .read(pairingProvider.notifier)
-            .setPresence(typing ? Presence.typing : Presence.online);
+            .seen(here: here, lastSeen: lastSeen, hidden: hidden);
       case MomentArrived(:final moment):
         ref.read(incomingMomentProvider.notifier).show(moment);
       case CallArrived(:final video):

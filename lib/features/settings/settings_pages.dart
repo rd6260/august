@@ -23,6 +23,7 @@ import '../../data/chat_theme.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../platform/crash_log.dart';
+import '../common/last_seen.dart';
 import '../common/avatar.dart';
 import '../common/overlay.dart';
 import '../common/parts.dart';
@@ -139,9 +140,14 @@ class PartnerPage extends ConsumerWidget {
           children: [
             VListRow(
               title: 'Last seen',
-              value: p.presence == Presence.away
-                  ? hhmm(p.lastSeen ?? DateTime.now())
-                  : 'online',
+              value: switch (p.presence) {
+                Presence.online || Presence.typing => 'Online',
+                Presence.hidden => 'Not shared',
+                Presence.away => switch (p.lastSeen) {
+                  final t? => lastSeenWhen(t),
+                  null => '–',
+                },
+              },
               chevron: false,
             ),
             VListRow(
@@ -673,7 +679,7 @@ class AboutPage extends StatelessWidget {
                 ),
               ),
               title: 'Sapan Gajjar',
-              subtitle: "You've probably guessed who made this app",
+              subtitle: 'The OG',
               chevron: false,
             ),
             for (final (title, handle, link) in const [

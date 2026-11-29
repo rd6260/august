@@ -21,6 +21,15 @@ create index if not exists members_couple on members(couple_id);
 alter table members add column if not exists fcm_token text;
 -- The phone has an August home screen widget: wake it to redraw (doodles).
 alter table members add column if not exists widget boolean not null default false;
+-- Presence: whether August is on this member's screen now (`here`), when
+-- the server last heard so (`seen_at`: each "here" or 10 s heartbeat, and
+-- the moment it left or its socket closed), which socket said so
+-- (`here_conn`: a late close of an old socket doesn't undo a newer one), and
+-- whether they share it (`share_seen`; off for either, neither sees it).
+alter table members add column if not exists here boolean not null default false;
+alter table members add column if not exists seen_at timestamptz;
+alter table members add column if not exists here_conn text;
+alter table members add column if not exists share_seen boolean not null default true;
 
 create table if not exists invites (
   code text primary key,

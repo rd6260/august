@@ -14,7 +14,7 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { attachDatabasePool } from "@neon/functions";
+import { attachDatabasePool, waitUntil } from "@neon/functions";
 import { upgradeWebSocket } from "@neon/functions/hono";
 import { createRealtime, rawSql } from "@neon/realtime/server";
 import { Hono, type Context } from "hono";
@@ -336,17 +336,75 @@ app.post("/v1/mail/ack", async (c) => {
 // Live mail over a WebSocket. Neon Realtime watches this member's mailbox;
 // each new row is pushed as {"type":"mail", ...}. Typing and call signals
 // travel as mail too, so they survive isolate hops.
+//
+// Presence rides the same socket, both ways. The phone says {"type":"here"}
+// when August comes on screen, {"type":"gone"} the moment it leaves, and
+// {"type":"beat"} every 5 s while it stays (each with `share`: whether it
+// shares its last seen). A close of the socket that said "here" (a crash, a
+// killed app) counts as gone too, but the platform reports a dropped socket
+// late (10–20 s, in batches), so it isn't what the timing rests on. The partner's state comes down as
+// {"type":"presence", here, age} (age: ms since the server last heard from
+// them, so phone clocks don't matter), or {"type":"presence", hidden: true}
+// when either of them doesn't share. A phone that goes quiet without
+// closing (lost signal) stops beating: the server, and the other phone,
+// count "here" only while the last word is under 12 s old: that is what
+// turns a crash or a lost signal into "last seen" quickly.
+const STALE_MS = 12_000;
+type Presence = { user_id: string; here: boolean; seen_at: Date | string | null; share_seen: boolean };
+
 app.get(
   "/v1/live",
   upgradeWebSocket((c) => {
     const user = c.get("user");
+    const conn = randomUUID();
     let stop: (() => void) | undefined;
     let beat: ReturnType<typeof setInterval> | undefined;
+    let poll: ReturnType<typeof setInterval> | undefined;
+    // Both members of the couple, as last heard; and what this phone was
+    // last told, so it only hears changes.
+    const couple = new Map<string, Presence>();
+    let told = "";
+    const tell = (ws: { send: (s: string) => void }) => {
+      const mine = couple.get(user);
+      const theirs = [...couple.values()].find((p) => p.user_id !== user);
+      if (!mine || !theirs) return;
+      let msg: object;
+      if (!mine.share_seen || !theirs.share_seen) {
+        msg = { type: "presence", hidden: true };
+      } else {
+        const at = theirs.seen_at ? new Date(theirs.seen_at).getTime() : null;
+        const age = at === null ? null : Math.max(0, Date.now() - at);
+        msg = { type: "presence", here: theirs.here && age !== null && age < STALE_MS, age };
+      }
+      // Changes only: their beat (a new seen_at) is a change, so the phone's
+      // 25 s clock restarts; this phone's own beats are not.
+      const key = JSON.stringify({ ...msg, age: undefined, seen: theirs.seen_at && String(theirs.seen_at) });
+      if (key === told) return;
+      told = key;
+      ws.send(JSON.stringify(msg));
+    };
+    let coupleId: string | null = null;
+    const loadCouple = async () => {
+      const { rows } = await q<Presence & { couple_id: string | null }>(
+        `select user_id, here, seen_at, share_seen, couple_id from members
+         where couple_id = (select couple_id from members where user_id = $1)`,
+        [user],
+      );
+      for (const r of rows) couple.set(r.user_id, r);
+      coupleId = rows[0]?.couple_id ?? null;
+    };
     return {
       async onOpen(_e, ws) {
         beat = setInterval(() => ws.send('{"type":"ping"}'), 25_000);
+        await loadCouple();
         if (!realtime) {
+          tell(ws);
           ws.send('{"type":"poll"}'); // no Realtime: the phone falls back to polling
+          // Presence by asking every few seconds instead.
+          poll = setInterval(async () => {
+            await loadCouple();
+            tell(ws);
+          }, 4_000);
           return;
         }
         const sub = await realtime.subscribe(
@@ -365,15 +423,92 @@ app.get(
           ws.send(JSON.stringify({ type: "state", status: s.status }));
           if (s.status === "error") ws.close(1011, "realtime");
         });
+        // The couple's presence, live: a plain filter on the couple, which
+        // Realtime follows change by change (a subquery here makes it
+        // re-run the whole query instead). Its first rows are the first
+        // thing this phone is told.
+        if (!coupleId) {
+          stop = () => {
+            offUpdate();
+            offState();
+            sub.unsubscribe();
+          };
+          return;
+        }
+        const seen = await realtime.subscribe(
+          rawSql<Presence>(
+            "SELECT user_id, here, seen_at, share_seen FROM members WHERE couple_id = $1",
+            [coupleId],
+          ),
+          { materialize: false },
+        );
+        const offSeen = seen.onUpdate((u) => {
+          if (u.type === "rows") for (const { row } of u.rows) couple.set(row.user_id, row);
+          else for (const ch of u.changes) if (ch.type === "upsert") couple.set(ch.row.user_id, ch.row);
+          tell(ws);
+        });
         stop = () => {
           offUpdate();
           offState();
+          offSeen();
           sub.unsubscribe();
+          seen.unsubscribe();
         };
+      },
+      async onMessage(e) {
+        let m: { type?: unknown; share?: unknown };
+        try {
+          m = JSON.parse(String(e.data));
+        } catch {
+          return;
+        }
+        const share = typeof m.share === "boolean" ? m.share : null;
+        switch (m.type) {
+          case "here":
+            await q(
+              `update members set here = true, seen_at = now(), here_conn = $2,
+                 share_seen = coalesce($3, share_seen) where user_id = $1`,
+              [user, conn, share],
+            );
+            break;
+          case "beat":
+            await q(
+              `update members set seen_at = now(), share_seen = coalesce($3, share_seen)
+               where user_id = $1 and here and here_conn = $2`,
+              [user, conn, share],
+            );
+            break;
+          case "gone":
+            await q(
+              `update members set here = false, seen_at = now(),
+                 share_seen = coalesce($2, share_seen) where user_id = $1`,
+              [user, share],
+            );
+            break;
+          case "share":
+            if (share !== null) await q("update members set share_seen = $2 where user_id = $1", [user, share]);
+            break;
+        }
       },
       onClose() {
         clearInterval(beat);
-        stop?.();
+        clearInterval(poll);
+        // Gone without saying so (killed, crashed): it left now. Only if
+        // this socket is the one that said "here". The socket's invocation
+        // ends with the close, so the runtime is asked to wait for this.
+        // (The platform reports a dropped socket late; the 12 s hold on
+        // both phones is what makes it quick.)
+        waitUntil(
+          q(
+            "update members set here = false, seen_at = now() where user_id = $1 and here and here_conn = $2",
+            [user, conn],
+          ).catch((e) => console.error("live: close", e)),
+        );
+        try {
+          stop?.();
+        } catch (e) {
+          console.error("live: unsubscribe", e);
+        }
       },
     };
   }),

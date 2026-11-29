@@ -178,6 +178,78 @@ try {
     assert.equal((await shruti.api("POST", "/v1/mail", { id, kind: "msg", body: sealed })).kind, "duplicate");
   });
 
+  await step("Presence: here, gone, a dropped socket, and not shared", async () => {
+    const url = (p: Phone) => `${API.replace(/^http/, "ws")}/v1/live?token=${encodeURIComponent(p.jwt)}`;
+    // Shruti watches; each wanted state must come within 10 s.
+    const watch = new WebSocket(url(shruti));
+    const seen: any[] = [];
+    watch.addEventListener("message", (e) => {
+      const m = JSON.parse(String(e.data));
+      if (m.type === "presence") seen.push(m);
+    });
+    const next = (want: (m: any) => boolean, what: string, within = 10_000) =>
+      new Promise<any>((resolve, reject) => {
+        const start = seen.length;
+        const t0 = Date.now();
+        const tick = setInterval(() => {
+          const hit = seen.slice(start).find(want);
+          if (hit) {
+            clearInterval(tick);
+            resolve({ ...hit, ms: Date.now() - t0 });
+          } else if (Date.now() - t0 > within) {
+            clearInterval(tick);
+            reject(new Error(`no "${what}" in ${within / 1000} s (got ${JSON.stringify(seen.slice(start))})`));
+          }
+        }, 50);
+      });
+    await new Promise((r) => watch.addEventListener("open", r));
+    await new Promise((r) => setTimeout(r, 3000)); // subscriptions go live
+
+    const open = async () => {
+      const ws = new WebSocket(url(rohan));
+      await new Promise((r) => ws.addEventListener("open", r));
+      return ws;
+    };
+    let phone = await open();
+    let wait = next((m) => m.here === true, "here");
+    phone.send(JSON.stringify({ type: "here", share: true }));
+    const here = await wait;
+    wait = next((m) => m.here === false && !m.hidden, "gone");
+    phone.send(JSON.stringify({ type: "gone", share: true }));
+    const gone = await wait;
+    assert.ok(gone.age < 5000, "last seen is just now");
+    // Here again, then the socket simply drops (a crash): gone, by itself.
+    wait = next((m) => m.here === true, "here again");
+    phone.send(JSON.stringify({ type: "here", share: true }));
+    await wait;
+    // Then it simply drops (a crash) and never beats again: anyone asking
+    // 12 s on is told it's gone (the platform reports the close itself
+    // late, so that isn't what this rests on).
+    phone.close();
+    await new Promise((r) => setTimeout(r, 12_500));
+    const late = new WebSocket(url(shruti));
+    const first = new Promise<any>((resolve) =>
+      late.addEventListener("message", (e) => {
+        const m = JSON.parse(String(e.data));
+        if (m.type === "presence") resolve(m);
+      }),
+    );
+    const dropped = await first;
+    assert.equal(dropped.here, false);
+    late.close();
+    // Not shared: Shruti sees nothing.
+    phone = await open();
+    wait = next((m) => m.hidden === true, "hidden");
+    phone.send(JSON.stringify({ type: "here", share: false }));
+    await wait;
+    wait = next((m) => !m.hidden, "shared again");
+    phone.send(JSON.stringify({ type: "gone", share: true }));
+    await wait;
+    phone.close();
+    watch.close();
+    console.log(`    here ${here.ms} ms, gone ${gone.ms} ms; dropped: gone, last heard ${dropped.age} ms before`);
+  });
+
   await step("Push: a token is kept, and a dead one is dropped", async () => {
     await rohan.api("PUT", "/v1/me", { fcm: "not-a-real-token" });
     const [t1, t2] = [randomUUID(), randomUUID()];
