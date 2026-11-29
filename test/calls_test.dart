@@ -83,4 +83,75 @@ void main() {
     expect(t.takeException(), isNull);
     await close(t);
   });
+
+  testWidgets('a call shrinks to its island; the chat works; it comes back', (
+    t,
+  ) async {
+    final c = await open(t);
+    await t.tap(find.bySemanticsLabel('Voice call'));
+    await frames(t, 4500);
+    expect(find.text('Direct, phone to phone · encrypted'), findsOneWidget);
+    // Chat: the call shrinks, the chat is usable around it.
+    await t.tap(
+      find.descendant(
+        of: find.byType(CallPage),
+        matching: find.bySemanticsLabel('Chat'),
+      ),
+    );
+    await frames(t);
+    expect(c.read(callMinimizedProvider), isTrue);
+    expect(find.bySemanticsLabel('Back to the call'), findsOneWidget);
+    await t.enterText(find.byType(EditableText), 'still on');
+    await frames(t, 200);
+    await t.tap(find.bySemanticsLabel('Send'));
+    await frames(t, 200);
+    expect((c.read(messagesProvider).last.body as TextBody).text, 'still on');
+    // Back to it, then shrink again with the button, and end from there.
+    expect(find.bySemanticsLabel('Back to the call'), findsOneWidget);
+    await t.tap(
+      find.descendant(
+        of: find.byType(CallPage),
+        matching: find.text(c.read(pairingProvider).partner.name),
+      ),
+    );
+    await frames(t);
+    await frames(t);
+    expect(find.text('Direct, phone to phone · encrypted'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Minimize call'));
+    await frames(t);
+    await t.tap(find.bySemanticsLabel('End'));
+    await frames(t);
+    expect(c.read(callSessionProvider), isNull);
+    expect(
+      (c.read(messagesProvider).last.body as CallBody).outcome,
+      CallOutcome.answered,
+    );
+    expect(t.takeException(), isNull);
+    await close(t);
+  });
+
+  testWidgets('output and moments on a video call', (t) async {
+    final c = await open(t);
+    await t.tap(find.bySemanticsLabel('Video call'));
+    await frames(t, 4500);
+    expect(find.bySemanticsLabel('End call'), findsOneWidget);
+    // A video call starts on the speaker; a tap swaps to the phone.
+    expect(find.bySemanticsLabel('Speaker'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Speaker'));
+    await frames(t, 300);
+    expect(find.bySemanticsLabel('Phone'), findsOneWidget);
+    // Moments: the strip, then a kiss goes.
+    await t.tap(find.bySemanticsLabel('Moments'));
+    await frames(t, 300);
+    await t.tap(find.bySemanticsLabel('Send Kiss'));
+    await frames(t, 300);
+    expect(
+      c.read(messagesProvider).any((m) => m.fromMe && m.body is MomentBody),
+      isTrue,
+    );
+    await t.tap(find.bySemanticsLabel('End call'));
+    await frames(t, 2600);
+    expect(t.takeException(), isNull);
+    await close(t);
+  });
 }

@@ -294,6 +294,29 @@ class NeonCalls implements CallLink {
   void speaker(bool on) => unawaited(Helper.setSpeakerphoneOn(on));
 
   @override
+  Future<List<AudioOut>> outputs() async {
+    try {
+      final seen = <String>{};
+      return [
+        for (final d in await Helper.audiooutputs)
+          if (seen.add(d.deviceId)) AudioOut(d.deviceId, d.label),
+      ];
+    } on Object {
+      return const [AudioOut('earpiece', ''), AudioOut('speaker', '')];
+    }
+  }
+
+  @override
+  Future<void> output(String id) async {
+    try {
+      await Helper.selectAudioOutput(id);
+    } on Object {
+      // Older Androids: the speaker switch is all there is.
+      await Helper.setSpeakerphoneOn(id == 'speaker');
+    }
+  }
+
+  @override
   Widget? remoteView() => _connected && _video
       ? RTCVideoView(
           remote,
@@ -302,10 +325,10 @@ class NeonCalls implements CallLink {
       : null;
 
   @override
-  Widget? localView() => _video && _local != null
+  Widget? localView({bool mirror = true}) => _video && _local != null
       ? RTCVideoView(
           local,
-          mirror: true,
+          mirror: mirror,
           objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
         )
       : null;

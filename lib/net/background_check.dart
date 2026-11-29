@@ -152,7 +152,7 @@ class _Check extends TaskHandler {
         for (final m in mail) {
           if (!_told.add(m.id)) continue;
           final n = await Push.describe(
-            {'kind': m.kind, 'body': m.body},
+            {'kind': m.kind, 'body': m.body, 'at': m.at.toIso8601String()},
             vault: b.vault,
             store: store,
           );

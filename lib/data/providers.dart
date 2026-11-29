@@ -262,9 +262,90 @@ abstract interface class CallLink {
   Future<void> flip();
   void speaker(bool on);
 
-  /// The partner's video and ours, once there are any.
+  /// Where the call can be heard: the earpiece, the speaker, a headset,
+  /// Bluetooth (whichever are there now).
+  Future<List<AudioOut>> outputs();
+
+  /// Plays the call through [id] (one of [outputs]).
+  Future<void> output(String id);
+
+  /// The partner's video and ours, once there are any. Ours is mirrored
+  /// for the front camera, as a mirror would show it.
   Widget? remoteView();
-  Widget? localView();
+  Widget? localView({bool mirror = true});
+}
+
+/// Somewhere a call can play: its id and what to call it.
+class AudioOut {
+  const AudioOut(this.id, this.label);
+
+  final String id;
+  final String label;
+
+  /// The kind, from WebRTC's id: earpiece, speaker, bluetooth, headset.
+  String get kind => switch (id) {
+    'earpiece' => 'earpiece',
+    'speaker' => 'speaker',
+    'bluetooth' => 'bluetooth',
+    _ => 'headset',
+  };
+
+  /// What it's called on the button.
+  String get name => switch (kind) {
+    'earpiece' => 'Phone',
+    'speaker' => 'Speaker',
+    'bluetooth' =>
+      label.isEmpty || label.toLowerCase() == 'bluetooth' ? 'Bluetooth' : label,
+    _ => 'Headphones',
+  };
+}
+
+/// The call going on now (or ringing), wherever you are in the app: it
+/// fills the screen, or shrinks to an island while you do other things.
+class CallSession {
+  CallSession({required this.video, required this.incoming})
+    : done = Completer<CallBody?>();
+
+  final bool video;
+  final bool incoming;
+
+  /// Completes with the call's row when it ends.
+  final Completer<CallBody?> done;
+}
+
+final callSessionProvider = NotifierProvider<CallSessions, CallSession?>(
+  CallSessions.new,
+);
+
+class CallSessions extends Notifier<CallSession?> {
+  @override
+  CallSession? build() => null;
+
+  /// Starts one; null when a call is on already.
+  CallSession? start({required bool video, required bool incoming}) {
+    if (state != null) return null;
+    return state = CallSession(video: video, incoming: incoming);
+  }
+
+  /// It ended, with its row (null: nothing to write).
+  void end(CallBody? row) {
+    final s = state;
+    if (s == null) return;
+    state = null;
+    if (!s.done.isCompleted) s.done.complete(row);
+  }
+}
+
+/// The call is shrunk to its island (true) or fills the screen.
+final callMinimizedProvider = NotifierProvider<CallMinimized, bool>(
+  CallMinimized.new,
+);
+
+class CallMinimized extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool v) => state = v;
 }
 
 final callLinkProvider = Provider<CallLink?>((ref) => null);
@@ -868,7 +949,10 @@ class InCall extends Notifier<bool> {
   @override
   bool build() => false;
 
-  void set(bool v) => state = v;
+  /// (After the app's gone, as a call's page closes with it: nothing.)
+  void set(bool v) {
+    if (ref.mounted) state = v;
+  }
 }
 
 /// A call ringing now (K2): true for video, false for voice.

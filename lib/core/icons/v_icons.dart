@@ -112,6 +112,9 @@ enum VIcon {
   video('M3 7h12v10H3zM15 10l6-3v10l-6-3'),
   speaker('M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11'),
   mute('M4 9h4l5-4v14l-5-4H4zM17 9l4 6M21 9l-4 6'),
+  bluetooth('M7 7l10 10l-5 5V2l5 5L7 17'),
+  headphones('M4 16v-4a8 8 0 0 1 16 0v4M4 15h3v5H4zM17 15h3v5h-3z'),
+  shrink('M6 9l6 6l6-6'),
   offline(
     'M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 12.5a10 10 0 0 1 4-2.4'
     'M19 12.5a10 10 0 0 0-2.6-1.8M12 20h.01',

@@ -132,6 +132,8 @@ Future<void> _start() async {
     }
     try {
       await Push.init(onWake: () => backend.wake?.call());
+      // Opened by a ringing call's Accept: the call screen answers it.
+      await Push.launchedFrom();
       // Paired but not allowed to notify (a reinstall drops the permission,
       // and onboarding, which asks, is behind us): ask again. Android shows
       // its prompt until it's allowed or turned down for good.

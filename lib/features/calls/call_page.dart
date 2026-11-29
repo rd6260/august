@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -16,9 +17,12 @@ import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../common/art.dart';
 import '../common/avatar.dart';
-import '../common/overlay.dart';
 import '../common/parts.dart';
 import '../common/rotation.dart';
+import '../../core/theme/v_palette.dart';
+import '../../net/push.dart' show Push, declinedFile;
+import '../../platform/call_platform.dart';
+import '../../platform/data_home.dart';
 import '../moments/moment_flight.dart';
 
 enum CallStage { calling, incoming, connected }
@@ -44,13 +48,22 @@ Future<void> _run(
   required bool video,
   required bool incoming,
 }) async {
-  final row = await pushPage<CallBody>(
-    context,
-    (_) => CallPage(video: video, incoming: incoming),
-  );
+  // Read through the app's container: the page that started the call may
+  // be gone by the time it ends.
+  final c = ProviderScope.containerOf(context, listen: false);
+  final session = c
+      .read(callSessionProvider.notifier)
+      .start(video: video, incoming: incoming);
+  if (session == null) {
+    // One at a time: back to the call that's on.
+    c.read(callMinimizedProvider.notifier).set(false);
+    return;
+  }
+  c.read(callMinimizedProvider.notifier).set(false);
+  final row = await session.done.future;
   // On Neon the caller's phone writes the call's row for both of you.
-  if (row != null && !(incoming && ref.read(onNeonProvider))) {
-    ref.read(messagesProvider.notifier).send(row);
+  if (row != null && !(incoming && c.read(onNeonProvider))) {
+    c.read(messagesProvider.notifier).send(row);
   }
 }
 
@@ -60,10 +73,23 @@ class CallPage extends ConsumerStatefulWidget {
     required this.video,
     this.incoming = false,
     this.answersAfter = const Duration(seconds: 3),
+    this.onClose,
+    this.minimized = false,
+    this.pip = false,
   });
 
   final bool video;
   final bool incoming;
+
+  /// Hosted over the app (CallHost): the call ended with this row. Null:
+  /// a page of its own, popped with it.
+  final void Function(CallBody? row)? onClose;
+
+  /// Shrunk to its island, the app usable around it.
+  final bool minimized;
+
+  /// August is in picture in picture: just the two pictures.
+  final bool pip;
 
   /// How long the mock partner takes to pick up.
   final Duration answersAfter;
@@ -79,8 +105,56 @@ class _CallPageState extends ConsumerState<CallPage>
       : CallStage.calling;
   late bool _video = widget.video;
   bool _muted = false;
-  bool _speaker = false;
   bool _cameraOff = false;
+
+  /// Where it's heard (an [AudioOut] id); the speaker for video, the
+  /// earpiece otherwise, until picked.
+  late String _out = widget.video ? 'speaker' : 'earpiece';
+  List<AudioOut> _outs = const [];
+
+  /// The output list, or the moments, open over the controls.
+  bool _picking = false;
+  bool _moments = false;
+  StreamSubscription<void>? _notifiedHangUp;
+  StreamSubscription<String>? _notifiedChoice;
+  Timer? _ringsOut;
+  late final AppLifecycleListener _life = AppLifecycleListener(
+    onResume: _declinedElsewhere,
+  );
+
+  /// Picks up the call ringing in.
+  void _accept() {
+    unawaited(Push.stopRinging());
+    final link = _link;
+    if (link == null) {
+      _connect();
+    } else {
+      unawaited(link.answer());
+    }
+  }
+
+  /// Accept or Decline on the ringing notification.
+  void _chosen(String choice) {
+    if (!mounted || _stage != CallStage.incoming) return;
+    choice == 'accept' ? _accept() : _end();
+  }
+
+  /// Declined from the notification while August ran behind: stop
+  /// ringing here too.
+  Future<void> _declinedElsewhere() async {
+    if (_stage != CallStage.incoming) return;
+    try {
+      final f = File('${(await DataHome.dir()).path}/$declinedFile');
+      if (!f.existsSync()) return;
+      await f.delete();
+      if (mounted && _stage == CallStage.incoming) {
+        _close(CallBody(video: _video, outcome: CallOutcome.missed));
+      }
+    } on Object {
+      // No note: still ringing.
+    }
+  }
+
   bool _front = true;
   Duration _length = Duration.zero;
   Timer? _clock;
@@ -117,8 +191,86 @@ class _CallPageState extends ConsumerState<CallPage>
         : widget.incoming
         ? CallOutcome.missed
         : CallOutcome.noAnswer;
-    Navigator.of(context)
-        .pop(CallBody(video: _video, outcome: outcome, length: _length));
+    _close(CallBody(video: _video, outcome: outcome, length: _length));
+  }
+
+  /// Leaves the call screen with [row] (hosted: the session ends).
+  void _close(CallBody? row) {
+    final close = widget.onClose;
+    if (close != null) {
+      _done = true;
+      close(row);
+      return;
+    }
+    Navigator.of(context).pop(row);
+  }
+
+  void _minimize() {
+    if (widget.onClose == null) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _picking = false;
+      _moments = false;
+    });
+    ref.read(callMinimizedProvider.notifier).set(true);
+  }
+
+  Future<void> _loadOutputs() async {
+    final link = _link;
+    final outs = link == null
+        ? const [AudioOut('earpiece', ''), AudioOut('speaker', '')]
+        : await link.outputs();
+    if (!mounted) return;
+    setState(() => _outs = outs);
+  }
+
+  /// Plays the call through [o].
+  void _pick(AudioOut o) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _out = o.id;
+      _picking = false;
+    });
+    final link = _link;
+    if (link != null) unawaited(link.output(o.id));
+  }
+
+  /// Opens the outputs, or with just the phone and the speaker, swaps.
+  Future<void> _outputTap() async {
+    await _loadOutputs();
+    if (!mounted) return;
+    if (_outs.length <= 2) {
+      final other = _outs.firstWhere(
+        (o) => o.id != _out,
+        orElse: () => const AudioOut('speaker', ''),
+      );
+      _pick(other);
+      return;
+    }
+    setState(() {
+      _moments = false;
+      _picking = !_picking;
+    });
+  }
+
+  AudioOut get _current =>
+      _outs.firstWhere((o) => o.id == _out, orElse: () => AudioOut(_out, ''));
+
+  static VIcon _outIcon(AudioOut o) => switch (o.kind) {
+    'speaker' => VIcon.speaker,
+    'bluetooth' => VIcon.bluetooth,
+    'headset' => VIcon.headphones,
+    _ => VIcon.phone,
+  };
+
+  /// Sends [m] over the call (if it's off cooldown) and flies it here.
+  void _send(VMoment m) {
+    setState(() => _moments = false);
+    if (ref.read(momentCooldownProvider.notifier).send(m)) {
+      _fly(m);
+    } else {
+      HapticFeedback.heavyImpact();
+    }
   }
 
   /// A moment flying over the call now.
@@ -134,6 +286,39 @@ class _CallPageState extends ConsumerState<CallPage>
   void initState() {
     super.initState();
     Future.microtask(() => _inCall.set(true));
+    _notifiedHangUp = CallPlatform.hangUp.listen((_) {
+      if (mounted) _end();
+    });
+    final name = ref.read(pairingProvider).partner.name;
+    if (widget.incoming) {
+      // Ringing over the lock screen, waking it.
+      unawaited(CallPlatform.overLock(true));
+      _life; // listening from now
+      // A note from an earlier call's Decline isn't about this one.
+      unawaited(() async {
+        try {
+          final f = File('${(await DataHome.dir()).path}/$declinedFile');
+          if (f.existsSync()) await f.delete();
+        } on Object {
+          // None.
+        }
+      }());
+      _notifiedChoice = Push.callChoices.stream.listen(_chosen);
+      // August opened by the notification's Accept (or Decline).
+      final early = Push.takeCallChoice();
+      if (early != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _chosen(early));
+      }
+      // Unanswered, it rings out as theirs does.
+      _ringsOut = Timer(const Duration(seconds: 45), () {
+        if (mounted && _stage == CallStage.incoming) {
+          _close(CallBody(video: _video, outcome: CallOutcome.missed));
+        }
+      });
+    } else {
+      unawaited(CallPlatform.started(name: name, video: widget.video));
+    }
+    unawaited(_loadOutputs());
     final link = _link;
     if (link != null) {
       _updates = link.updates.listen(_onUpdate);
@@ -146,8 +331,7 @@ class _CallPageState extends ConsumerState<CallPage>
         if (!mounted) return;
         if (away) {
           // Her August is closed: nobody picks up (K5).
-          Navigator.of(context)
-              .pop(CallBody(video: _video, outcome: CallOutcome.noAnswer));
+          _close(CallBody(video: _video, outcome: CallOutcome.noAnswer));
         } else {
           _connect();
         }
@@ -160,6 +344,13 @@ class _CallPageState extends ConsumerState<CallPage>
     final inCall = _inCall;
     Future.microtask(() => inCall.set(false));
     unawaited(_updates?.cancel());
+    unawaited(_notifiedHangUp?.cancel());
+    unawaited(_notifiedChoice?.cancel());
+    _ringsOut?.cancel();
+    if (widget.incoming) _life.dispose();
+    unawaited(Push.stopRinging());
+    unawaited(CallPlatform.autoPip(false));
+    unawaited(CallPlatform.ended());
     // Leaving the page any other way still ends the call.
     if (!_done) unawaited(_link?.hangUp());
     _clock?.cancel();
@@ -170,6 +361,26 @@ class _CallPageState extends ConsumerState<CallPage>
 
   void _connect() {
     HapticFeedback.mediumImpact();
+    if (widget.incoming) {
+      unawaited(
+        CallPlatform.started(
+          name: ref.read(pairingProvider).partner.name,
+          video: _video,
+        ),
+      );
+    }
+    unawaited(CallPlatform.connected());
+    // A video call shrinks to a window over the phone when you leave.
+    if (_video) unawaited(CallPlatform.autoPip(true));
+    // Whatever's plugged in or paired plays the call.
+    unawaited(
+      _loadOutputs().then((_) {
+        final worn = _outs.where(
+          (o) => o.kind == 'bluetooth' || o.kind == 'headset',
+        );
+        if (mounted && worn.isNotEmpty) _pick(worn.first);
+      }),
+    );
     setState(() => _stage = CallStage.connected);
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _length += const Duration(seconds: 1));
@@ -184,7 +395,7 @@ class _CallPageState extends ConsumerState<CallPage>
       unawaited(link.hangUp());
       return;
     }
-    Navigator.of(context).pop(
+    _close(
       CallBody(
         video: _video,
         outcome: _stage == CallStage.connected
@@ -202,21 +413,140 @@ class _CallPageState extends ConsumerState<CallPage>
       if (arrival != null) _fly(arrival.moment);
     });
     final flight = _flight;
+    final partner = ref.watch(pairingProvider).partner;
     return Stack(
       fit: StackFit.expand,
       children: [
-        _body(context),
-        if (flight != null)
+        if (widget.pip)
+          _PipView(
+            video: _video && _stage == CallStage.connected,
+            partner: partner,
+            length: _length,
+            remote: _link?.remoteView(),
+            local: _cameraOff ? null : _link?.localView(mirror: _front),
+          )
+        else if (widget.minimized)
+          _Island(
+            video: _video && _stage == CallStage.connected,
+            partner: partner,
+            length: _stage == CallStage.connected ? _length : null,
+            remote: _link?.remoteView(),
+            local: _cameraOff ? null : _link?.localView(mirror: _front),
+            onOpen: () {
+              HapticFeedback.selectionClick();
+              ref.read(callMinimizedProvider.notifier).set(false);
+            },
+            onEnd: _end,
+          )
+        else
+          _body(context),
+        if (flight != null && !widget.pip)
           Positioned.fill(
-            child: MomentFlight(
-              key: ValueKey(flight),
-              moment: flight.moment,
-              onDone: () {
-                if (mounted) setState(() => _flight = null);
-              },
+            child: IgnorePointer(
+              child: MomentFlight(
+                key: ValueKey(flight),
+                moment: flight.moment,
+                onDone: () {
+                  if (mounted) setState(() => _flight = null);
+                },
+              ),
             ),
           ),
       ],
+    );
+  }
+
+  /// The shrink button, top left (hosted calls only, not while ringing
+  /// in).
+  Widget _shrinkButton() => Semantics(
+    button: true,
+    label: 'Minimize call',
+    child: VCircleButton(icon: VIcon.shrink, size: 44, onTap: _minimize),
+  );
+
+  /// Over the controls: where the call plays, picked from a list.
+  Widget _outputsPanel() => VGlass(
+    radius: 24,
+    tint: VPalette.of(context).glassSheet,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final o in _outs)
+            Semantics(
+              button: true,
+              selected: o.id == _out,
+              label: o.name,
+              excludeSemantics: true,
+              child: VTappable(
+                onTap: () => _pick(o),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      VIconView(_outIcon(o), size: 20),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(
+                          o.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: VText.inter(15, weight: 500),
+                        ),
+                      ),
+                      if (o.id == _out) const VIconView(VIcon.check, size: 18),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  /// Over the controls: a moment to send.
+  Widget _momentsStrip() => VGlass(
+    radius: 999,
+    tint: VPalette.of(context).glassSheet,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final m in VMoment.values)
+            Semantics(
+              button: true,
+              label: 'Send ${m.label}',
+              excludeSemantics: true,
+              child: VTappable(
+                onTap: () => _send(m),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 4,
+                  ),
+                  child: Text(m.emoji, style: const TextStyle(fontSize: 30)),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  /// The open panel (outputs or moments), floating above [bottom].
+  Widget? _panel(double bottom) {
+    if (!_picking && !_moments) return null;
+    return Positioned(
+      left: 16,
+      right: 16,
+      bottom: bottom,
+      child: Center(child: _picking ? _outputsPanel() : _momentsStrip()),
     );
   }
 
@@ -224,6 +554,7 @@ class _CallPageState extends ConsumerState<CallPage>
     final partner = ref.watch(pairingProvider).partner;
     if (_stage == CallStage.connected && _video) {
       // Video turns with the phone (landscape where it helps).
+      final panel = _panel(MediaQuery.paddingOf(context).bottom + 130);
       return AllowRotation(
         child: _VideoCall(
           partner: partner,
@@ -231,8 +562,17 @@ class _CallPageState extends ConsumerState<CallPage>
           muted: _muted,
           cameraOff: _cameraOff,
           front: _front,
+          output: _outIcon(_current),
+          outputLabel: _current.name,
+          onOutput: () => unawaited(_outputTap()),
+          onMoment: () => setState(() {
+            _picking = false;
+            _moments = !_moments;
+          }),
+          onShrink: widget.onClose == null ? null : _minimize,
+          panel: panel,
           remote: _link?.remoteView(),
-          local: _cameraOff ? null : _link?.localView(),
+          local: _cameraOff ? null : _link?.localView(mirror: _front),
           onFlip: () {
             setState(() => _front = !_front);
             unawaited(_link?.flip());
@@ -249,10 +589,17 @@ class _CallPageState extends ConsumerState<CallPage>
         ),
       );
     }
+    final panel = _panel(MediaQuery.paddingOf(context).bottom + 250);
     return Stack(
       fit: StackFit.expand,
       children: [
         const VVeil(),
+        if (widget.onClose != null && _stage != CallStage.incoming)
+          Positioned(
+            left: 16,
+            top: MediaQuery.paddingOf(context).top + 8,
+            child: _shrinkButton(),
+          ),
         SafeArea(
           child: Column(
             children: [
@@ -288,13 +635,10 @@ class _CallPageState extends ConsumerState<CallPage>
                       ),
                       const SizedBox(width: 34),
                       _Control(
-                        VIcon.speaker,
-                        'Speaker',
-                        on: _speaker,
-                        onTap: () {
-                          setState(() => _speaker = !_speaker);
-                          _link?.speaker(_speaker);
-                        },
+                        _outIcon(_current),
+                        _current.name,
+                        on: _out != 'earpiece',
+                        onTap: () => unawaited(_outputTap()),
                       ),
                     ],
                   ),
@@ -313,9 +657,7 @@ class _CallPageState extends ConsumerState<CallPage>
                         'Accept',
                         size: 72,
                         on: true,
-                        onTap: _link == null
-                            ? _connect
-                            : () => unawaited(_link.answer()),
+                        onTap: _accept,
                       ),
                     ],
                   ),
@@ -325,6 +667,7 @@ class _CallPageState extends ConsumerState<CallPage>
             ],
           ),
         ),
+        ?panel,
       ],
     );
   }
@@ -385,8 +728,7 @@ class _CallPageState extends ConsumerState<CallPage>
         style: VText.inter(13, weight: 500),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         onTap: () =>
-            Navigator.of(context)
-                .pop(CallBody(video: _video, outcome: CallOutcome.missed)),
+            _close(CallBody(video: _video, outcome: CallOutcome.missed)),
       ),
     ],
   );
@@ -430,13 +772,10 @@ class _CallPageState extends ConsumerState<CallPage>
               },
             ),
             _Control(
-              VIcon.speaker,
-              'Speaker',
-              on: _speaker,
-              onTap: () {
-                setState(() => _speaker = !_speaker);
-                _link?.speaker(_speaker);
-              },
+              _outIcon(_current),
+              _current.name,
+              on: _out != 'earpiece',
+              onTap: () => unawaited(_outputTap()),
             ),
             _Control(
               VIcon.video,
@@ -451,17 +790,21 @@ class _CallPageState extends ConsumerState<CallPage>
           children: [
             _Control(
               VIcon.hug,
-              'Send a hug',
+              'Moments',
               tint: hug.color,
               emoji: hug.emoji,
-              onTap: () {
-                if (ref.read(momentCooldownProvider.notifier).send(hug)) {
-                  _fly(hug);
-                }
-              },
+              onTap: () => setState(() {
+                _picking = false;
+                _moments = !_moments;
+              }),
             ),
             _Control(VIcon.phone, 'End', on: true, end: true, onTap: _end),
-            _Control(VIcon.chat, 'Chat', onTap: _end),
+            // To the chat, the call carrying on in its island.
+            _Control(
+              VIcon.chat,
+              'Chat',
+              onTap: widget.onClose == null ? _end : _minimize,
+            ),
           ],
         ),
       ],
@@ -575,9 +918,27 @@ class _VideoCall extends StatelessWidget {
     required this.onMute,
     required this.onCamera,
     required this.onEnd,
+    required this.output,
+    required this.outputLabel,
+    required this.onOutput,
+    required this.onMoment,
+    this.onShrink,
+    this.panel,
     this.remote,
     this.local,
   });
+
+  /// Where it's heard: its icon and name, and a tap to change it.
+  final VIcon output;
+  final String outputLabel;
+  final VoidCallback onOutput;
+  final VoidCallback onMoment;
+
+  /// Shrinks the call to its island (hosted calls).
+  final VoidCallback? onShrink;
+
+  /// The outputs or the moments, open over the controls.
+  final Widget? panel;
 
   /// The live pictures on a real call; stand-in art otherwise.
   final Widget? remote;
@@ -599,30 +960,58 @@ class _VideoCall extends StatelessWidget {
     final bottom = pad.bottom;
     // In landscape the controls stand in a column down the right side.
     final wide = isLandscape(context);
+    const b = 50.0;
     final buttons = <Widget>[
       Semantics(
         button: true,
         label: 'Flip camera',
-        child: VCircleButton(icon: VIcon.swapCamera, size: 54, onTap: onFlip),
+        child: VCircleButton(icon: VIcon.swapCamera, size: b, onTap: onFlip),
       ),
       Semantics(
         button: true,
         label: muted ? 'Unmute' : 'Mute',
         child: VCircleButton(
           icon: VIcon.micOff,
-          size: 54,
+          size: b,
           filled: muted,
           onTap: onMute,
         ),
       ),
       Semantics(
         button: true,
+        label: outputLabel,
+        child: VCircleButton(icon: output, size: b, onTap: onOutput),
+      ),
+      Semantics(
+        button: true,
         label: cameraOff ? 'Camera on' : 'Camera off',
         child: VCircleButton(
           icon: VIcon.video,
-          size: 54,
+          size: b,
           filled: cameraOff,
           onTap: onCamera,
+        ),
+      ),
+      Semantics(
+        button: true,
+        label: 'Moments',
+        excludeSemantics: true,
+        child: VTappable(
+          onTap: onMoment,
+          child: Container(
+            width: b,
+            height: b,
+            decoration: BoxDecoration(
+              color: VMoment.hug.color,
+              shape: BoxShape.circle,
+            ),
+            child: Center(
+              child: Text(
+                VMoment.hug.emoji,
+                style: const TextStyle(fontSize: 22, height: 1),
+              ),
+            ),
+          ),
         ),
       ),
       Semantics(
@@ -631,8 +1020,8 @@ class _VideoCall extends StatelessWidget {
         child: VTappable(
           onTap: onEnd,
           child: Container(
-            width: 54,
-            height: 54,
+            width: b,
+            height: b,
             decoration: const BoxDecoration(
               color: VColors.white,
               shape: BoxShape.circle,
@@ -683,13 +1072,29 @@ class _VideoCall extends StatelessWidget {
               ),
             ),
             Positioned(
-              left: 20,
-              top: top + 16,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              left: 16,
+              top: top + 12,
+              child: Row(
                 children: [
-                  Text(partner.name, style: VText.inter(17, weight: 600)),
-                  Text(mss(length), style: VText.doto(14)),
+                  if (onShrink case final shrink?) ...[
+                    Semantics(
+                      button: true,
+                      label: 'Minimize call',
+                      child: VCircleButton(
+                        icon: VIcon.shrink,
+                        size: 40,
+                        onTap: shrink,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(partner.name, style: VText.inter(17, weight: 600)),
+                      Text(mss(length), style: VText.doto(14)),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -733,9 +1138,269 @@ class _VideoCall extends StatelessWidget {
                 ),
               ),
             ),
+            ?panel,
           ],
         ),
       ),
     );
   }
+}
+
+/// The two of you side by side: them on the left, you on the right.
+class _TwoUp extends StatelessWidget {
+  const _TwoUp({required this.remote, required this.local});
+
+  final Widget? remote;
+  final Widget? local;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Expanded(
+        child: ClipRect(
+          child:
+              remote ??
+              const ArtBox(
+                art: 0,
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+              ),
+        ),
+      ),
+      const SizedBox(width: 2),
+      Expanded(
+        child: ClipRect(
+          child:
+              local ??
+              const ColoredBox(
+                color: VColors.black,
+                child: Center(
+                  child: VIconView(VIcon.video, size: 18, color: VColors.white),
+                ),
+              ),
+        ),
+      ),
+    ],
+  );
+}
+
+/// The call shrunk, the app usable around it: a card you can drag to any
+/// side. A video call shows the two of you (them left, you right); a
+/// voice call, who and how long. A tap opens the call again.
+class _Island extends StatefulWidget {
+  const _Island({
+    required this.video,
+    required this.partner,
+    required this.onOpen,
+    required this.onEnd,
+    this.length,
+    this.remote,
+    this.local,
+  });
+
+  final bool video;
+  final Person partner;
+  final Duration? length;
+  final Widget? remote;
+  final Widget? local;
+  final VoidCallback onOpen;
+  final VoidCallback onEnd;
+
+  @override
+  State<_Island> createState() => _IslandState();
+}
+
+class _IslandState extends State<_Island> {
+  /// Where it sits, from the top left; null until it's first moved.
+  Offset? _at;
+  bool _dragging = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final pad = MediaQuery.paddingOf(context);
+    final w = widget.video ? 216.0 : 196.0;
+    final h = widget.video ? 136.0 : 60.0;
+    final minY = pad.top + 8;
+    final maxY = size.height - pad.bottom - h - 100;
+    // To start: the right side, a quarter of the way down, over what's
+    // being read rather than the controls at the top and bottom.
+    final at = _at ?? Offset(size.width - w - 12, size.height * 0.24);
+    return AnimatedPositioned(
+      duration: _dragging ? Duration.zero : const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+      left: at.dx,
+      top: at.dy.clamp(minY, maxY < minY ? minY : maxY),
+      width: w,
+      height: h,
+      child: GestureDetector(
+        onTap: widget.onOpen,
+        onPanStart: (_) => setState(() {
+          _dragging = true;
+          _at = at;
+        }),
+        onPanUpdate: (d) => setState(() => _at = _at! + d.delta),
+        onPanEnd: (_) => setState(() {
+          _dragging = false;
+          // To the nearer side.
+          final left = _at!.dx + w / 2 < size.width / 2;
+          _at = Offset(
+            left ? 12 : size.width - w - 12,
+            _at!.dy.clamp(minY, maxY < minY ? minY : maxY),
+          );
+        }),
+        child: Semantics(
+          button: true,
+          label: 'Back to the call',
+          child: widget.video ? _video() : _voice(context),
+        ),
+      ),
+    );
+  }
+
+  Widget _endButton(double size) => Semantics(
+    button: true,
+    label: 'End',
+    child: VTappable(
+      onTap: widget.onEnd,
+      child: Container(
+        width: size,
+        height: size,
+        decoration: const BoxDecoration(
+          color: VColors.white,
+          shape: BoxShape.circle,
+        ),
+        child: Center(
+          child: Transform.rotate(
+            angle: 2.36,
+            child: VIconView(
+              VIcon.phone,
+              size: size * 0.5,
+              color: VColors.black,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _video() => DecoratedBox(
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(20),
+      boxShadow: [
+        BoxShadow(
+          color: VColors.black.withValues(alpha: 0.35),
+          blurRadius: 18,
+          offset: const Offset(0, 6),
+        ),
+      ],
+    ),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: ColoredBox(
+        color: VColors.black,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _TwoUp(remote: widget.remote, local: widget.local),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 8,
+              child: Center(child: _endButton(34)),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _voice(BuildContext context) {
+    final length = widget.length;
+    return VGlass(
+      radius: 30,
+      tint: VPalette.of(context).glassSheet,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+        child: Row(
+          children: [
+            ExcludeSemantics(child: Avatar(widget.partner, size: 44)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: ExcludeSemantics(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.partner.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: VText.inter(13, weight: 600),
+                    ),
+                    Text(
+                      length == null ? 'Ringing…' : mss(length),
+                      style: length == null
+                          ? VText.inter(12)
+                          : VText.doto(14, weight: 700),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            _endButton(40),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Picture in picture (August shrunk over the rest of the phone): the
+/// two of you edge to edge, and the time; nothing to tap.
+class _PipView extends StatelessWidget {
+  const _PipView({
+    required this.video,
+    required this.partner,
+    required this.length,
+    this.remote,
+    this.local,
+  });
+
+  final bool video;
+  final Person partner;
+  final Duration length;
+  final Widget? remote;
+  final Widget? local;
+
+  @override
+  Widget build(BuildContext context) => VInkScope(
+    ink: VColors.white,
+    child: ColoredBox(
+      color: VColors.black,
+      child: video
+          ? Stack(
+              fit: StackFit.expand,
+              children: [
+                _TwoUp(remote: remote, local: local),
+                Positioned(
+                  left: 6,
+                  bottom: 4,
+                  child: Text(mss(length), style: VText.doto(11)),
+                ),
+              ],
+            )
+          : Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Avatar(partner, size: 40),
+                  const SizedBox(height: 4),
+                  Text(mss(length), style: VText.doto(12)),
+                ],
+              ),
+            ),
+    ),
+  );
 }

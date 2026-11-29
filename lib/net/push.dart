@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:firebase_core/firebase_core.dart';
@@ -16,6 +17,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart'
 import '../core/theme/v_colors.dart';
 import '../data/models.dart';
 import '../features/moments/moment_copy.dart' show MomentCopy;
+import 'api.dart' show MailKind;
 import 'config.dart';
 import 'crypto.dart';
 import 'local_store.dart';
@@ -51,6 +53,106 @@ abstract final class Push {
     description: 'Pokes, hugs, kisses and miss-yous, as they come',
     importance: Importance.max,
   );
+
+  /// Calls ringing in: loud, a ringtone, over the lock screen.
+  static const calls = AndroidNotificationChannel(
+    'calls',
+    'Calls',
+    description: 'When your person calls',
+    importance: Importance.max,
+    audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+  );
+
+  /// The ringing notification's id (one call rings at a time).
+  static const ringId = 3;
+
+  /// Accept or Decline on the ringing notification, in this app: which,
+  /// and for which call. The call screen takes it.
+  static final callChoices = StreamController<String>.broadcast();
+  static String? _choice;
+
+  /// The choice made on the notification before the call screen was up
+  /// (August opened by Accept), taken once.
+  static String? takeCallChoice() {
+    final c = _choice;
+    _choice = null;
+    return c;
+  }
+
+  static void _chose(NotificationResponse r) {
+    final id = r.actionId;
+    if (id != 'accept' && id != 'decline') return;
+    _choice = id;
+    callChoices.add(id!);
+  }
+
+  /// August opened from the notification's Accept: remember it.
+  static Future<void> launchedFrom() async {
+    try {
+      final d = await _local.getNotificationAppLaunchDetails();
+      final r = d?.notificationResponse;
+      if (d?.didNotificationLaunchApp == true && r != null) _chose(r);
+    } on Object {
+      // Nothing launched it.
+    }
+  }
+
+  /// The call ringing in [envelope]'s offer: a call notification with
+  /// Decline and Accept, ringing until answered, declined, ended, or 45 s.
+  static Future<void> ring({
+    required String name,
+    required bool video,
+    required String callId,
+  }) async {
+    if (await OnScreen.now()) return;
+    await _local.show(
+      id: ringId,
+      title: name,
+      body: video ? 'Video call' : 'Voice call',
+      payload: 'call:$callId',
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          calls.id,
+          calls.name,
+          channelDescription: calls.description,
+          icon: 'ic_notification',
+          importance: Importance.max,
+          priority: Priority.max,
+          category: AndroidNotificationCategory.call,
+          fullScreenIntent: true,
+          ongoing: true,
+          autoCancel: false,
+          timeoutAfter: 45000,
+          audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+          // Rings on until answered (FLAG_INSISTENT).
+          additionalFlags: Int32List.fromList([4]),
+          color: VColors.notifyAccent,
+          actions: [
+            const AndroidNotificationAction(
+              'decline',
+              'Decline',
+              cancelNotification: true,
+            ),
+            const AndroidNotificationAction(
+              'accept',
+              'Accept',
+              showsUserInterface: true,
+              cancelNotification: true,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The call stopped ringing (answered elsewhere, ended, declined).
+  static Future<void> stopRinging() async {
+    try {
+      await _local.cancel(id: ringId);
+    } on Object {
+      // Not showing.
+    }
+  }
 
   /// Sets up Firebase and the notification channels. [onWake] runs when a
   /// push arrives while August is open.
@@ -120,6 +222,8 @@ abstract final class Push {
         android: AndroidInitializationSettings('ic_notification'),
         linux: LinuxInitializationSettings(defaultActionName: 'Open August'),
       ),
+      onDidReceiveNotificationResponse: _chose,
+      onDidReceiveBackgroundNotificationResponse: _declineInBackground,
     );
     final android = _local
         .resolvePlatformSpecificImplementation<
@@ -127,6 +231,7 @@ abstract final class Push {
         >();
     await android?.createNotificationChannel(messages);
     await android?.createNotificationChannel(moments);
+    await android?.createNotificationChannel(calls);
     await android?.createNotificationChannel(Reminders.channel);
     // The background check's old, louder channel (it's "checking" now).
     await android?.deleteNotificationChannel(channelId: 'background');
@@ -152,6 +257,18 @@ abstract final class Push {
         env = null; // Not from the partner: say nothing about it.
         return null;
       }
+    }
+    // A call: ringing in, or no longer.
+    if (env case CallEnvelope(:final op, :final id, :final video)) {
+      if (op == 'offer') {
+        final sent = DateTime.tryParse(data['at'] as String? ?? '');
+        final fresh =
+            sent == null || DateTime.now().difference(sent).inSeconds < 45;
+        if (fresh) await ring(name: name, video: video, callId: id);
+      } else {
+        await stopRinging();
+      }
+      return null;
     }
     // Receipts, typing, doodle changes, the theme and the like are mail
     // too, but nothing a person needs a notification for.
@@ -425,3 +542,39 @@ Future<void> _background(RemoteMessage message) async {
     await store.close();
   }
 }
+
+/// Decline on the ringing notification, August not opened: tells the
+/// caller, from its own isolate, and leaves a note so an August running
+/// behind stops ringing too.
+@pragma('vm:entry-point')
+Future<void> _declineInBackground(NotificationResponse r) async {
+  if (r.actionId != 'decline') return;
+  final callId = r.payload?.startsWith('call:') == true
+      ? r.payload!.substring(5)
+      : null;
+  if (callId == null) return;
+  WidgetsFlutterBinding.ensureInitialized();
+  final dir = await DataHome.dir();
+  try {
+    await File('${dir.path}/$declinedFile').writeAsString(callId, flush: true);
+  } on Object {
+    // The caller's told all the same.
+  }
+  final config = NeonConfig.fromEnvironment;
+  if (config == null) return;
+  final b = await NeonBackend.open(
+    config,
+    vault: await DataHome.vault(),
+    dir: dir,
+  );
+  try {
+    await b.post(MailKind.call, CallEnvelope(op: 'decline', id: callId));
+  } on Object {
+    // Offline: it rings out on their side.
+  } finally {
+    await b.store.close();
+  }
+}
+
+/// Written when a call is declined from its notification (any isolate).
+const declinedFile = 'call-declined';

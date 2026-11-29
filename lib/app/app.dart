@@ -3,6 +3,9 @@ import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../features/calls/call_host.dart';
+
 import 'package:go_router/go_router.dart';
 
 import '../core/theme/v_theme.dart';
@@ -134,7 +137,14 @@ class _AugustAppState extends ConsumerState<AugustApp> {
                   offstage: locked || _splash,
                   child: TickerMode(
                     enabled: !locked && !_splash,
-                    child: child!,
+                    // A call goes on over everything, wherever you are.
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        child!,
+                        CallHost(router: _router),
+                      ],
+                    ),
                   ),
                 ),
                 if (_splash)
