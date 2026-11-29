@@ -96,6 +96,21 @@ class _MediaViewerState extends State<MediaViewer> {
   /// The real video on screen, when its file is on the phone.
   VideoPlayerController? _video;
 
+  /// Each video's real shape, by media id, once read from its file: what
+  /// it's shown at, so nothing is stretched (the shape kept with the
+  /// message can be wrong, a round video's especially).
+  final _aspects = <String, double>{};
+
+  double _aspectOf(int i) {
+    final it = widget.items[i];
+    final v = _video;
+    if (i == _at && v != null && v.value.isInitialized) {
+      final a = v.value.aspectRatio;
+      if (a > 0 && a.isFinite) return a;
+    }
+    return _aspects[it.media.id] ?? it.media.aspect;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -332,7 +347,9 @@ class _MediaViewerState extends State<MediaViewer> {
       final it = widget.items[i];
       return GestureDetector(
         onTap: () => setState(() => _chrome = !_chrome),
-        onDoubleTapDown: (d) => _doubleTapAt = d,
+        // Photos only: a double-tap listener makes every tap wait to rule
+        // one out, which would hold up a video's play and pause.
+        onDoubleTapDown: it.video ? null : (d) => _doubleTapAt = d,
         onDoubleTap: i == _at && !it.video ? _doubleTap : null,
         child: InteractiveViewer(
           // Only the photo on screen zooms (one controller).
@@ -344,7 +361,7 @@ class _MediaViewerState extends State<MediaViewer> {
           onInteractionEnd: (_) => _onZoom(),
           child: Center(
             child: AspectRatio(
-              aspectRatio: it.media.aspect,
+              aspectRatio: it.video ? _aspectOf(i) : it.media.aspect,
               child: ArtBox(
                 art: it.media.art,
                 path: it.video ? null : it.media.path,
@@ -356,29 +373,49 @@ class _MediaViewerState extends State<MediaViewer> {
                           if (i == _at && _video?.value.isInitialized == true)
                             VideoPlayer(_video!)
                           else if (it.media.path case final path?)
-                            VideoFrame(path),
+                            VideoFrame(
+                              path,
+                              onAspect: (a) {
+                                if (_aspects[it.media.id] != a) {
+                                  setState(() => _aspects[it.media.id] = a);
+                                }
+                              },
+                            ),
                           Center(
-                            child: Semantics(
-                              button: true,
-                              label: _playing ? 'Pause' : 'Play',
-                              child: VTappable(
-                                onTap: _toggle,
-                                child: Opacity(
-                                  opacity: _playing && i == _at ? 0 : 1,
-                                  child: Container(
-                                    width: 68,
-                                    height: 68,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: VColors.black.withValues(
-                                        alpha: 0.45,
+                            // Hidden while it plays: a tap there brings the
+                            // controls back instead of pausing.
+                            child: IgnorePointer(
+                              ignoring: _playing && i == _at && !_chrome,
+                              child: Semantics(
+                                button: true,
+                                label: _playing && i == _at ? 'Pause' : 'Play',
+                                child: VTappable(
+                                  onTap: _toggle,
+                                  // Playing: pause, shown with the rest of
+                                  // the controls (a tap on the video brings
+                                  // them back).
+                                  child: AnimatedOpacity(
+                                    duration: const Duration(milliseconds: 200),
+                                    opacity: _playing && i == _at && !_chrome
+                                        ? 0
+                                        : 1,
+                                    child: Container(
+                                      width: 68,
+                                      height: 68,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: VColors.black.withValues(
+                                          alpha: 0.45,
+                                        ),
                                       ),
-                                    ),
-                                    child: const Center(
-                                      child: VIconView(
-                                        VIcon.play,
-                                        size: 28,
-                                        color: VColors.white,
+                                      child: Center(
+                                        child: VIconView(
+                                          _playing && i == _at
+                                              ? VIcon.pause
+                                              : VIcon.play,
+                                          size: 28,
+                                          color: VColors.white,
+                                        ),
                                       ),
                                     ),
                                   ),

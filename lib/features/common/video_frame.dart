@@ -101,9 +101,12 @@ class _RoundPlayerState extends State<RoundPlayer> {
 /// A real video's first frame, filling its box (the bubble's poster). The
 /// stand-in art shows until the file is on the phone.
 class VideoFrame extends StatefulWidget {
-  const VideoFrame(this.path, {super.key});
+  const VideoFrame(this.path, {super.key, this.onAspect});
 
   final String path;
+
+  /// Told the video's real shape (width / height) once it's read.
+  final ValueChanged<double>? onAspect;
 
   @override
   State<VideoFrame> createState() => _VideoFrameState();
@@ -121,7 +124,10 @@ class _VideoFrameState extends State<VideoFrame> {
       // Some decoders (Android's, often) draw nothing until a frame is
       // asked for: seek to the start so the first frame shows.
       await _c.seekTo(Duration.zero);
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      setState(() {});
+      final a = _c.value.aspectRatio;
+      if (a > 0 && a.isFinite) widget.onAspect?.call(a);
     }, onError: (Object _) {});
   }
 

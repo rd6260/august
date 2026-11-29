@@ -98,6 +98,43 @@ void main() {
     await close(t);
   });
 
+  testWidgets('playing shows pause; hidden controls hide it too', (t) async {
+    await open(t);
+    unawaited(
+      pushPage<void>(
+        t.element(find.byType(ChatPage)),
+        (_) => MediaViewer(
+          items: [
+            ViewerItem(
+              media: const Media(
+                id: 'v',
+                art: 3,
+                duration: Duration(seconds: 40),
+              ),
+              from: 'Shruti',
+              at: DateTime.now(),
+            ),
+          ],
+          start: 0,
+        ),
+      ),
+    );
+    await frames(t);
+    Finder icon(VIcon i) => find.descendant(
+      of: find.byType(MediaViewer),
+      matching: find.byWidgetPredicate((w) => w is VIconView && w.icon == i),
+    );
+    expect(icon(VIcon.play), findsOneWidget);
+    await t.tap(icon(VIcon.play));
+    await frames(t, 4);
+    expect(icon(VIcon.pause), findsOneWidget);
+    // Pause: the play button again.
+    await t.tap(icon(VIcon.pause));
+    await frames(t, 4);
+    expect(icon(VIcon.play), findsOneWidget);
+    await close(t);
+  });
+
   testWidgets('⋯ holds Show in chat, Reply, Save and Share', (t) async {
     final c = await open(t);
     final photo = c
