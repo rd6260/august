@@ -221,8 +221,12 @@ class _MediaViewerState extends State<MediaViewer> {
     final pick = await showDropMenu<String>(
       context,
       anchor: anchor,
-      // Lifted off the black: a grey glass.
-      tint: VColors.white.withValues(alpha: 0.16),
+      // Lifted off the black and the video under it: a dark grey, nearly
+      // solid, so the rows read over a busy frame.
+      tint: Color.alphaBlend(
+        VColors.white.withValues(alpha: 0.14),
+        VColors.black,
+      ).withValues(alpha: 0.95),
       items: [
         if (widget.onReveal != null && item.message != null)
           const DropItem('reveal', 'Show in chat', VIcon.chat),
