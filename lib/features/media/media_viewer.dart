@@ -73,10 +73,15 @@ class MediaViewer extends StatefulWidget {
     required this.start,
     this.onReply,
     this.onReveal,
+    this.autoplay = false,
   });
 
   final List<ViewerItem> items;
   final int start;
+
+  /// Each video plays as it comes on screen: the one it opens on, and
+  /// any swiped to (from Space).
+  final bool autoplay;
   final void Function(ViewerItem item)? onReply;
 
   /// Show in chat: the viewer closes and the chat goes to the message.
@@ -115,6 +120,11 @@ class _MediaViewerState extends State<MediaViewer> {
   void initState() {
     super.initState();
     _zoom.addListener(_onZoom);
+    if (widget.autoplay && widget.items[widget.start].video) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_playing) unawaited(_toggle());
+      });
+    }
   }
 
   @override
@@ -342,6 +352,11 @@ class _MediaViewerState extends State<MediaViewer> {
         _playing = false;
         _position = 0;
       });
+      if (widget.autoplay && widget.items[i].video) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _at == i && !_playing) unawaited(_toggle());
+        });
+      }
     },
     itemBuilder: (context, i) {
       final it = widget.items[i];

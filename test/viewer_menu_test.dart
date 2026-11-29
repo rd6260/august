@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:august/app/app.dart';
 import 'package:august/app/router.dart';
 import 'package:august/core/icons/v_icons.dart';
+import 'package:august/core/widgets/v_buttons.dart';
 import 'package:august/data/models.dart';
 import 'package:august/data/providers.dart';
 import 'package:august/features/chat/bubbles.dart';
@@ -132,6 +133,66 @@ void main() {
     await t.tap(icon(VIcon.pause));
     await frames(t, 4);
     expect(icon(VIcon.play), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('from Space, a video plays as it opens or is swiped to', (
+    t,
+  ) async {
+    final c = await open(t, route: Routes.space);
+    final n = c.read(messagesProvider.notifier);
+    final at = DateTime.now().copyWith(hour: 23, minute: 58);
+    n
+      ..addLocal(
+        Message(
+          id: 'sp-photo',
+          fromMe: true,
+          at: at,
+          body: const PhotoBody([Media(id: 'sp-p', art: 2)]),
+        ),
+      )
+      ..addLocal(
+        Message(
+          id: 'sp-video',
+          fromMe: true,
+          at: at.add(const Duration(minutes: 1)),
+          body: const VideoBody(
+            Media(id: 'sp-v', art: 4, duration: Duration(seconds: 30)),
+          ),
+        ),
+      );
+    await frames(t);
+    Finder tile(String kind) => find
+        .descendant(
+          of: find.byType(SpacePage),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Semantics &&
+                (w.properties.label?.startsWith('$kind from') ?? false),
+          ),
+        )
+        .first;
+    Finder icon(VIcon i) => find.descendant(
+      of: find.byType(MediaViewer),
+      matching: find.byWidgetPredicate((w) => w is VIconView && w.icon == i),
+    );
+    // The newest, the video: playing as soon as it's open.
+    await t.tap(tile('Video'));
+    await frames(t);
+    expect(icon(VIcon.pause), findsOneWidget);
+    await t.tap(
+      find.byWidgetPredicate((w) => w is VCircleButton && w.icon == VIcon.back),
+    );
+    await frames(t);
+    // A photo: nothing to play.
+    await t.tap(tile('Photo'));
+    await frames(t);
+    expect(icon(VIcon.pause), findsNothing);
+    // Swiped on to the video (newer, to the right): it plays.
+    await t.fling(find.byType(PageView), const Offset(-400, 0), 1500);
+    await frames(t, 20);
+    expect(icon(VIcon.pause), findsOneWidget);
+    expect(t.takeException(), isNull);
     await close(t);
   });
 

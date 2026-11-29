@@ -41,6 +41,8 @@ void _view(BuildContext context, List<ViewerItem> newest, int i) =>
       (_) => MediaViewer(
         items: newest.reversed.toList(),
         start: newest.length - 1 - i,
+        // A video starts playing as it opens.
+        autoplay: true,
         // Back to the chat tab, everything over it closed, then to the
         // message.
         onReveal: (item) {
