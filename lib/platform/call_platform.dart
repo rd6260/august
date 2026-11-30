@@ -116,6 +116,24 @@ abstract final class CallPlatform {
   /// Opens the "Display over other apps" switch in Settings.
   static Future<void> askToFloat() => _call('askFloat');
 
+  /// Calls need asking for "Display over other apps" and full screen
+  /// notifications (Android; tests turn it on).
+  static bool asksPermissions = Platform.isAndroid;
+
+  /// A call ringing in may take the whole screen over the lock screen
+  /// (RingActivity.kt): allowed (Android 14 lets it be switched off)?
+  static Future<bool> canRingFullScreen() async {
+    _listen();
+    try {
+      return await _channel.invokeMethod<bool>('canFullScreen') ?? true;
+    } on Object {
+      return true;
+    }
+  }
+
+  /// Opens the full screen notifications switch in Settings.
+  static Future<void> askToRingFullScreen() => _call('askFullScreen');
+
   /// Floats the call with its video tracks (flutter_webrtc ids): null
   /// when it's up, else why it isn't.
   static Future<String?> float({String? remote, String? local}) async {

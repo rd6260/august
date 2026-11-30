@@ -17,25 +17,31 @@ import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../common/art.dart';
 import '../common/avatar.dart';
-import '../common/glass_dialog.dart';
 import '../common/parts.dart';
 import '../common/rotation.dart';
 import '../../net/push.dart' show Push, declinedFile;
 import '../../platform/call_platform.dart';
 import '../../platform/data_home.dart';
 import '../moments/moment_flight.dart';
+import 'call_permissions.dart';
 
 /// [answering]: Accept was tapped on the ringing notification, and it's
 /// connecting (no ringing stage first).
 enum CallStage { calling, incoming, answering, connected }
 
 /// Starts a call to the partner (K1). Its row is in the chat from now,
-/// and says how it went when it ends (K5).
+/// and says how it went when it ends (K5). Before it dials: what a call
+/// needs from Android ("Display over other apps", then full screen
+/// notifications), asked for if it isn't allowed.
 Future<void> startCall(
   BuildContext context,
   WidgetRef ref, {
   required bool video,
-}) => _run(context, ref, video: video, incoming: false);
+}) async {
+  await askCallNeeds(context, ref.read(settingsProvider));
+  if (!context.mounted) return;
+  await _run(context, ref, video: video, incoming: false);
+}
 
 /// The partner is calling (K2). [accepted]: Accept on the ringing
 /// notification opened August for call [callId]: it answers straight away.
@@ -286,10 +292,27 @@ class _CallPageState extends ConsumerState<CallPage>
   /// the island till it's opened again, then another try.
   bool _floatFailed = false;
 
-  /// Floating is off: the note saying why it's wanted, and how to turn
-  /// it on, is up ([_FloatAsk]); and it's been up once this call.
-  bool _floatAsk = false;
-  bool _floatAsked = false;
+  /// Answered: what's missing of what a call needs from Android, asked
+  /// for in turn ([CallNeedAsk]): the one up now, and its answer (open
+  /// Settings, or not now).
+  CallNeed? _need;
+  Completer<bool>? _needAnswer;
+
+  Future<void> _askNeeds() async {
+    for (final need in await missingCallNeeds(ref.read(settingsProvider))) {
+      if (!mounted) return;
+      final answer = Completer<bool>();
+      setState(() {
+        _need = need;
+        _needAnswer = answer;
+      });
+      final open = await answer.future;
+      if (!mounted) return;
+      setState(() => _need = null);
+      if (open) await openCallNeed(need);
+    }
+    if (mounted) unawaited(_checkFloat());
+  }
 
   Future<void> _checkFloat() async {
     final can = await CallPlatform.canFloat();
@@ -323,29 +346,6 @@ class _CallPageState extends ConsumerState<CallPage>
         });
       }),
     );
-  }
-
-  /// A video call with floating off, as it connects (every call) or is
-  /// minimised: the note on turning it on, once a call. The island
-  /// meanwhile.
-  Future<void> _offerFloat() async {
-    if (!_videoOn || _canFloat || _floatAsked) return;
-    // Asked fresh: it may have been turned on since.
-    if (await CallPlatform.canFloat()) {
-      if (mounted) setState(() => _canFloat = true);
-      return;
-    }
-    if (_floatAsked || !mounted) return;
-    setState(() {
-      _floatAsked = true;
-      _floatAsk = true;
-    });
-  }
-
-  /// From the note: to Settings (checked again on the way back).
-  void _openFloatSettings() {
-    setState(() => _floatAsk = false);
-    unawaited(CallPlatform.askToFloat());
   }
 
   /// Leaving August with the video call full screen: it floats, as if
@@ -555,7 +555,9 @@ class _CallPageState extends ConsumerState<CallPage>
       }),
     );
     setState(() => _stage = CallStage.connected);
-    unawaited(_offerFloat());
+    // Answered: what a call needs from Android, asked for now (the caller
+    // was asked before dialing).
+    if (widget.incoming) unawaited(_askNeeds());
     if (widget.callId case final id?) {
       ref
           .read(messagesProvider.notifier)
@@ -594,9 +596,6 @@ class _CallPageState extends ConsumerState<CallPage>
     // A hug (or any moment) from them during the call flies over it.
     ref.listen(incomingMomentProvider, (_, arrival) {
       if (arrival != null) _fly(arrival.moment);
-    });
-    ref.listen(callMinimizedProvider, (_, on) {
-      if (on) unawaited(_offerFloat());
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _syncFloat();
@@ -638,10 +637,12 @@ class _CallPageState extends ConsumerState<CallPage>
                 ),
               ),
             ),
-          if (_floatAsk)
-            _FloatAsk(
-              onOpen: _openFloatSettings,
-              onLater: () => setState(() => _floatAsk = false),
+          if (_need case final need?)
+            CallNeedAsk(
+              need,
+              then: 'Come back here: the call is where you left it.',
+              onOpen: () => _needAnswer?.complete(true),
+              onLater: () => _needAnswer?.complete(false),
             ),
         ],
       ),
@@ -1492,70 +1493,6 @@ class _VideoCall extends StatelessWidget {
             ?panel,
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// Floating is off: why a video call wants it (to stay on screen, over
-/// other apps, when you leave August), and how to turn it on. Over the
-/// call itself, not a page of the app's: the call is over the app.
-class _FloatAsk extends StatelessWidget {
-  const _FloatAsk({required this.onOpen, required this.onLater});
-
-  final VoidCallback onOpen;
-  final VoidCallback onLater;
-
-  static const _steps = [
-    'Tap Open settings.',
-    'Find August, if there\'s a list.',
-    'Turn on "Allow display over other apps".',
-    'Come back here: the call is where you left it.',
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final ink = VInk.of(context);
-    return GlassDialog(
-      title: 'Keep the call outside August',
-      no: 'Not now',
-      yes: 'Open settings',
-      onNo: onLater,
-      onYes: onOpen,
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'For the video call to stay on screen when you leave August, '
-            'floating over your other apps, August needs "Display over '
-            'other apps".',
-          ),
-          const SizedBox(height: 16),
-          for (final (i, step) in _steps.indexed)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Row(
-                children: [
-                  // Numbered like the plus menu's tiles: soft circles.
-                  Container(
-                    width: 26,
-                    height: 26,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: ink.withValues(alpha: 0.1),
-                    ),
-                    child: Text(
-                      '${i + 1}',
-                      style: VText.doto(13, weight: 700).copyWith(color: ink),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(step)),
-                ],
-              ),
-            ),
-        ],
       ),
     );
   }

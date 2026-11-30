@@ -278,6 +278,33 @@ class MainActivity : FlutterActivity() {
                 }
                 // A minimised video call's own window (CallOverlay).
                 "canFloat" -> result.success(CallOverlay.allowed(this))
+                // A ringing call over the lock screen, full screen (its own
+                // screen, RingActivity): Android 14 lets it be switched off.
+                "canFullScreen" -> result.success(
+                    android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+                        getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent(),
+                )
+                // Its switch in Settings (August's notification settings,
+                // where there's no page of its own).
+                "askFullScreen" -> {
+                    try {
+                        startActivity(
+                            android.content.Intent(
+                                android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                android.net.Uri.parse("package:$packageName"),
+                            ),
+                        )
+                    } catch (e: Exception) {
+                        try {
+                            startActivity(
+                                android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName),
+                            )
+                        } catch (_: Exception) {
+                        }
+                    }
+                    result.success(null)
+                }
                 "askFloat" -> {
                     CallOverlay.ask(this)
                     result.success(null)

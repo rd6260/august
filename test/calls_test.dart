@@ -11,6 +11,7 @@ import 'package:august/features/calls/call_page.dart';
 import 'package:august/features/lock/lock_pages.dart';
 import 'package:august/mock/mock_repositories.dart';
 import 'package:august/net/push.dart';
+import 'package:august/platform/call_platform.dart';
 
 /// Calls end to end on the mock: you call and Shruti answers; she calls
 /// back when asked.
@@ -201,38 +202,58 @@ void main() {
     await close(t);
   });
 
-  testWidgets(
-    'a video call with floating off says how to turn it on, then Settings',
-    (t) async {
-      final asked = <String>[];
+  /// Android's answers on the call channel: floating and full screen
+  /// both off. Asked for now, as on Android.
+  List<String> permissionsOff(WidgetTester t) {
+    final asked = <String>[];
+    CallPlatform.asksPermissions = true;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('august/call'),
+      (call) async {
+        asked.add(call.method);
+        return switch (call.method) {
+          'canFloat' || 'canFullScreen' => false,
+          'unlock' => true,
+          _ => null,
+        };
+      },
+    );
+    addTearDown(() {
+      CallPlatform.asksPermissions = false;
       t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         const MethodChannel('august/call'),
-        (call) async {
-          asked.add(call.method);
-          return call.method == 'canFloat' ? false : null;
-        },
+        null,
       );
-      addTearDown(
-        () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          const MethodChannel('august/call'),
-          null,
-        ),
-      );
+    });
+    return asked;
+  }
+
+  testWidgets(
+    'calling: floating, then full screen, are asked for before it dials',
+    (t) async {
+      final asked = permissionsOff(t);
       final link = _Link();
-      await open(t, link: link);
+      final c = await open(t, link: link);
       await t.tap(find.bySemanticsLabel('Video call'));
       await frames(t);
-      expect(find.text('Keep the call outside August'), findsNothing);
-      link.say(const CallUpdate(CallPhase.connected));
-      await frames(t);
       expect(find.text('Keep the call outside August'), findsOneWidget);
+      expect(c.read(callSessionProvider), isNull);
       await t.tap(find.text('Open settings'));
-      await frames(t);
+      // Settings, and back (here: it didn't open, so a moment).
+      await frames(t, 2500);
       expect(asked, contains('askFloat'));
       expect(find.text('Keep the call outside August'), findsNothing);
-      // Once a call: minimised now, it isn't asked again.
-      await t.tap(find.bySemanticsLabel('Minimize call'));
+      expect(find.text('Ring over the lock screen'), findsOneWidget);
+      expect(c.read(callSessionProvider), isNull);
+      await t.tap(find.text('Not now'));
       await frames(t);
+      // Now it dials.
+      expect(find.text('Ring over the lock screen'), findsNothing);
+      expect(c.read(callSessionProvider), isNotNull);
+      expect(asked, isNot(contains('askFullScreen')));
+      link.say(const CallUpdate(CallPhase.connected));
+      await frames(t);
+      // The caller was asked already: not again.
       expect(find.text('Keep the call outside August'), findsNothing);
       link.say(const CallUpdate(CallPhase.ended, CallEnd.hungUp));
       await frames(t);
@@ -240,6 +261,30 @@ void main() {
       await close(t);
     },
   );
+
+  testWidgets('answering: the same two, asked once it connects', (t) async {
+    final asked = permissionsOff(t);
+    Push.accepted('c3', video: false);
+    final link = _Link();
+    await open(t, link: link);
+    await frames(t);
+    expect(find.text('Keep the call outside August'), findsNothing);
+    link.say(const CallUpdate(CallPhase.connected));
+    await frames(t);
+    expect(find.text('Keep the call outside August'), findsOneWidget);
+    await t.tap(find.text('Not now'));
+    await frames(t);
+    expect(find.text('Ring over the lock screen'), findsOneWidget);
+    await t.tap(find.text('Open settings'));
+    await frames(t, 2500);
+    expect(asked, contains('askFullScreen'));
+    expect(asked, isNot(contains('askFloat')));
+    expect(find.text('Ring over the lock screen'), findsNothing);
+    link.say(const CallUpdate(CallPhase.ended, CallEnd.hungUp));
+    await frames(t);
+    expect(t.takeException(), isNull);
+    await close(t);
+  });
 
   testWidgets('opened by Accept: straight to the call, answering', (t) async {
     Push.accepted('c1', video: false);
