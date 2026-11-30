@@ -19,7 +19,7 @@ class MainActivity : FlutterActivity() {
         /// The screen that's open now, if any.
         private var shown: MainActivity? = null
 
-        /// August is on screen (resumed): PushFallback stays quiet.
+        /// August is on screen (resumed): NativePush stays quiet.
         @Volatile
         var visible = false
             private set
@@ -32,8 +32,29 @@ class MainActivity : FlutterActivity() {
                 if (shown == null && !callOn) {
                     engine?.destroy()
                     engine = null
+                    callChannel = null
                 }
             }
+        }
+
+        /// Accept or Decline on NativePush's ringing notification, as an
+        /// extra on the intent that opens August.
+        const val CALL_CHOICE = "august.callChoice"
+
+        /// The call channel of the engine running now, if any.
+        private var callChannel: MethodChannel? = null
+
+        /// Accept that opened August before Dart was listening: Dart takes
+        /// it as it starts (CallPlatform.launchedFrom).
+        private var pendingChoice: String? = null
+
+        /// Tells the running app [choice] ("accept" or "decline") for the
+        /// call ringing; false when August isn't running.
+        fun tellCall(choice: String): Boolean {
+            val channel = callChannel ?: return false
+            if (engine == null) return false
+            channel.invokeMethod("choice", choice)
+            return true
         }
     }
 
@@ -51,9 +72,22 @@ class MainActivity : FlutterActivity() {
         // on the next launch.
         CrashFiles.installCrashHandler(this)
         shown = this
+        // A call's engine kept running: Dart is listening already.
+        val running = engine != null
         super.onCreate(savedInstanceState)
         // Opened by sharing photos or videos to August.
         ShareIntake.handle(this, intent)
+        callChoice(intent, running)
+    }
+
+    /// Opened by Accept on NativePush's ringing notification: it stops
+    /// ringing, and the call screen answers (told now if Dart is running,
+    /// else Dart takes it as it starts). Once per tap.
+    private fun callChoice(intent: android.content.Intent, running: Boolean) {
+        val choice = intent.getStringExtra(CALL_CHOICE) ?: return
+        intent.removeExtra(CALL_CHOICE)
+        NativePush.stopRinging(this)
+        if (!(running && tellCall(choice))) pendingChoice = choice
     }
 
     override fun onResume() {
@@ -70,13 +104,17 @@ class MainActivity : FlutterActivity() {
         val destroying = shouldDestroyEngineWithHost()
         super.onDestroy()
         if (shown === this) shown = null
-        if (destroying) engine = null
+        if (destroying) {
+            engine = null
+            callChannel = null
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         ShareIntake.handle(this, intent)
+        callChoice(intent, running = true)
     }
 
     @Deprecated("The folder picker still answers here")
@@ -104,6 +142,7 @@ class MainActivity : FlutterActivity() {
         // (call_platform.dart).
         val callChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "august/call")
         calls = callChannel
+        MainActivity.callChannel = callChannel
         CallService.onHangUp = { runOnUiThread { callChannel.invokeMethod("hangUp", null) } }
         CallOverlay.onTap = { runOnUiThread { callChannel.invokeMethod("floatTap", null) } }
         CallOverlay.webrtc = flutterEngine.plugins
@@ -151,6 +190,11 @@ class MainActivity : FlutterActivity() {
                         setTurnScreenOn(false)
                     }
                     result.success(null)
+                }
+                // Accept that opened August, for the call screen.
+                "takeChoice" -> {
+                    result.success(pendingChoice)
+                    pendingChoice = null
                 }
                 // A minimised video call's own window (CallOverlay).
                 "canFloat" -> result.success(CallOverlay.allowed(this))

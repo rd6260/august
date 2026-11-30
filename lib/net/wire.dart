@@ -84,9 +84,9 @@ class ReactEnvelope extends Envelope {
   Map<String, Object?> toJson() => {'type': 'react', 'id': id, 'emoji': emoji};
 }
 
-/// Setting up a call: "offer" (rings the other phone), "answer",
-/// "decline" and "end". Each SDP carries its ICE candidates, so a call
-/// needs two messages to connect.
+/// Setting up a call: "ring" (rings the other phone: small, so it rides in
+/// the push), "offer", "answer", "decline" and "end". Each SDP carries its
+/// ICE candidates, so a call needs two messages to connect.
 class CallEnvelope extends Envelope {
   const CallEnvelope({
     required this.op,

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../net/push.dart' show Push;
+
 /// Android's side of a call (CallService.kt, MainActivity.kt): a
 /// foreground service that keeps the microphone and camera going while
 /// August is in the background, with an ongoing "on a call" notification
@@ -24,8 +26,22 @@ abstract final class CallPlatform {
           _hangUp.add(null);
         case 'floatTap':
           _floatTap.add(null);
+        // Accept or Decline on NativePush.kt's ringing notification.
+        case 'choice':
+          Push.choose(call.arguments as String?);
       }
     });
+  }
+
+  /// August was opened by Accept on NativePush.kt's ringing notification
+  /// (before Dart was listening): the call screen takes it.
+  static Future<void> launchedFrom() async {
+    _listen();
+    try {
+      Push.choose(await _channel.invokeMethod<String>('takeChoice'));
+    } on Object {
+      // Not opened by a call.
+    }
   }
 
   /// The notification's Hang up was tapped.

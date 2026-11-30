@@ -44,7 +44,19 @@ class NativePush : BroadcastReceiver() {
         /// are one and the same.
         private const val MESSAGES_ID = 1
         private const val MOMENTS_ID = 2
+
+        /// Push.ringId: one call rings at a time.
+        const val RING_ID = 3
         private const val ACCENT = 0xFFF790B8.toInt() // VColors.notifyAccent
+
+        /// How long a call rings, and how old an offer can be to ring at
+        /// all (NeonCalls.ringFor).
+        private const val RING_MS = 45_000L
+
+        /// The call stopped ringing (answered, declined, ended).
+        fun stopRinging(context: Context) {
+            context.getSystemService(NotificationManager::class.java).cancel(RING_ID)
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -66,12 +78,117 @@ class NativePush : BroadcastReceiver() {
         val sealed = intent.getStringExtra("body") ?: return
         val profile = PushProfile.load(context) ?: return
         val env = JSONObject(String(open(profile.key, sealed), Charsets.UTF_8))
-        // Call set-up (ringing, hanging up) is Dart's.
+        if (env.optString("type") == "call") return call(context, intent, profile, env)
         if (env.optString("type") != "msg") return
         val body = env.optJSONObject("body") ?: return
         val notice = describe(body, profile) ?: return
-        val stack = Shown.remember(context, mail, notice.text, notice.moment) ?: return
+        val stack = Shown.remember(context, mail, notice.text, moment = notice.moment) ?: return
         show(context, profile, notice, stack)
+    }
+
+    /// A call's set-up: its ring (or offer, if that fits in the push) rings
+    /// if it's fresh; anything else (answered, declined, ended) stops it.
+    private fun call(context: Context, intent: Intent, p: PushProfile.Profile, env: JSONObject) {
+        val id = env.optString("id").takeIf { it.isNotEmpty() } ?: return
+        val op = env.optString("op")
+        if (op != "ring" && op != "offer") {
+            stopRinging(context)
+            return
+        }
+        // A push can come hours late (the phone was off): an offer older
+        // than the ring has rung out on their side.
+        val sent = when (val t = intent.extras?.get("google.sent_time")) {
+            is Long -> t
+            is String -> t.toLongOrNull() ?: 0L
+            else -> 0L
+        }
+        val age = System.currentTimeMillis() - sent
+        if (sent > 0 && age > RING_MS) return
+        // Rung already (push.dart's ring, from the live socket).
+        Shown.remember(context, "call:$id", "", call = true) ?: return
+        ring(context, p, id, video = env.optBoolean("video"), left = RING_MS - maxOf(0L, if (sent > 0) age else 0L))
+    }
+
+    /// As Push.ring: a call notification over the lock screen, ringing
+    /// (insistent) until answered, declined, ended, or the ring's up.
+    private fun ring(context: Context, p: PushProfile.Profile, callId: String, video: Boolean, left: Long) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel("calls") == null) {
+            manager.createNotificationChannel(
+                NotificationChannel("calls", "Calls", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "When your person calls"
+                    setSound(
+                        android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE),
+                        android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build(),
+                    )
+                },
+            )
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val show = PendingIntent.getActivity(
+            context, 10,
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            flags,
+        )
+        val accept = PendingIntent.getActivity(
+            context, 11,
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.CALL_CHOICE, "accept"),
+            flags,
+        )
+        val decline = PendingIntent.getBroadcast(
+            context, 12,
+            Intent(context, CallDecline::class.java).putExtra(CallDecline.CALL_ID, callId),
+            flags,
+        )
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(context, "calls").setTimeoutAfter(left.coerceAtLeast(1000L))
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(context).setPriority(Notification.PRIORITY_MAX)
+        }
+        val avatar = p.avatar?.let { decode(it) }
+        builder
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ACCENT)
+            .setContentTitle(p.name)
+            .setContentText(if (video) "Video call" else "Voice call")
+            .setCategory(Notification.CATEGORY_CALL)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setFullScreenIntent(show, true)
+            .setContentIntent(show)
+        // Android's own incoming call look: big Decline and Answer buttons,
+        // ranked first. It needs the full-screen permission (or a
+        // foreground service), so without it, plain buttons.
+        val fullScreen = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+            manager.canUseFullScreenIntent()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && fullScreen) {
+            val caller = Person.Builder()
+                .setKey("partner")
+                .setName(p.name)
+                .setImportant(true)
+                .apply { if (avatar != null) setIcon(Icon.createWithBitmap(avatar)) }
+                .build()
+            builder.setStyle(
+                Notification.CallStyle.forIncomingCall(caller, decline, accept)
+                    .setIsVideo(video),
+            )
+        } else {
+            builder
+                .addAction(Notification.Action.Builder(null, "Decline", decline).build())
+                .addAction(Notification.Action.Builder(null, "Accept", accept).build())
+        }
+        avatar?.let { builder.setLargeIcon(it) }
+        val n = builder.build()
+        // Rings on until answered (FLAG_INSISTENT), as Push.ring.
+        n.flags = n.flags or Notification.FLAG_INSISTENT
+        manager.notify(RING_ID, n)
     }
 
     /// XChaCha20-Poly1305, as crypto.dart's Channel: base64(nonce ‖
@@ -273,9 +390,15 @@ object Shown {
     private const val STACK = 6
 
     /// Records [key]; the messages to stack (oldest first), or null when
-    /// it was shown already.
+    /// it was shown already. A moment or a call rung isn't stacked.
     @Synchronized
-    fun remember(context: Context, key: String, text: String, moment: Boolean): List<Line>? {
+    fun remember(
+        context: Context,
+        key: String,
+        text: String,
+        moment: Boolean = false,
+        call: Boolean = false,
+    ): List<Line>? {
         val f = File(context.filesDir, "notified.json")
         val list = try {
             if (f.exists()) JSONArray(f.readText()) else JSONArray()
@@ -292,7 +415,10 @@ object Shown {
                 .put("text", text)
                 .put("at", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.US).format(Date(now)))
                 .put("ms", now)
-                .apply { if (moment) put("moment", true) },
+                .apply {
+                    if (moment) put("moment", true)
+                    if (call) put("call", true)
+                },
         )
         val kept = JSONArray()
         for (i in maxOf(0, list.length() - KEEP) until list.length()) kept.put(list.get(i))
@@ -304,7 +430,7 @@ object Shown {
         val lines = mutableListOf<Line>()
         for (i in 0 until kept.length()) {
             val e = kept.optJSONObject(i) ?: continue
-            if (e.optBoolean("moment")) continue
+            if (e.optBoolean("moment") || e.optBoolean("call")) continue
             lines += Line(e.optString("text"), e.optLong("ms", now))
         }
         return lines.takeLast(STACK)

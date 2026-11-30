@@ -170,6 +170,12 @@ class NeonCalls implements CallLink {
     _video = video;
     _connected = false;
     _say(const CallUpdate(CallPhase.ringing));
+    // Rings the other phone now: small enough to ride in its push (the
+    // offer, with its SDP and candidates, is too big to), and before the
+    // candidates are gathered.
+    unawaited(
+      b.post(MailKind.call, CallEnvelope(op: 'ring', id: id, video: video)),
+    );
     try {
       final pc = await _open(video: video);
       await pc.setLocalDescription(await pc.createOffer());

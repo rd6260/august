@@ -81,8 +81,12 @@ abstract final class Push {
     return c;
   }
 
-  static void _chose(NotificationResponse r) {
-    final id = r.actionId;
+  static void _chose(NotificationResponse r) => choose(r.actionId);
+
+  /// Accept or Decline, from the ringing notification: this app's
+  /// (flutter_local_notifications) or NativePush.kt's (through
+  /// CallPlatform).
+  static void choose(String? id) {
     if (id != 'accept' && id != 'decline') return;
     _choice = id;
     callChoices.add(id!);
@@ -107,6 +111,11 @@ abstract final class Push {
     required String callId,
   }) async {
     if (await OnScreen.now()) return;
+    // Rung already, by NativePush.kt as the push landed (or by a push and
+    // the live socket both).
+    if (await _remember(key: 'call:$callId', text: '', call: true) == null) {
+      return;
+    }
     await _local.show(
       id: ringId,
       title: name,
@@ -265,7 +274,7 @@ abstract final class Push {
     }
     // A call: ringing in, or no longer.
     if (env case CallEnvelope(:final op, :final id, :final video)) {
-      if (op == 'offer') {
+      if (op == 'ring' || op == 'offer') {
         final sent = DateTime.tryParse(data['at'] as String? ?? '');
         final fresh =
             sent == null || DateTime.now().difference(sent).inSeconds < 45;
@@ -315,6 +324,8 @@ abstract final class Push {
         _ => (title: name, body: 'New message', moment: false, tint: null),
       };
     }
+    // Too big to ride in the push: said from the kind alone. (A call's
+    // offer always is; its small "ring" rang for it.)
     return switch (kind) {
       'moment' => (
         title: name,
@@ -322,7 +333,6 @@ abstract final class Push {
         moment: true,
         tint: VMoment.hug.color.toARGB32(),
       ),
-      'call' => (title: name, body: 'Calling you', moment: true, tint: null),
       'msg' => (title: name, body: 'New message', moment: false, tint: null),
       _ => null,
     };
@@ -404,6 +414,7 @@ abstract final class Push {
     required String? key,
     required String text,
     bool moment = false,
+    bool call = false,
   }) async {
     final f = await _pendingFile();
     var list = <Map<String, Object?>>[];
@@ -427,6 +438,7 @@ abstract final class Push {
         'at': now.toIso8601String(),
         'ms': now.millisecondsSinceEpoch,
         if (moment) 'moment': true,
+        if (call) 'call': true,
       },
     ];
     if (list.length > 12) list = list.sublist(list.length - 12);
@@ -437,7 +449,7 @@ abstract final class Push {
     }
     final messages = [
       for (final e in list)
-        if (e['moment'] != true)
+        if (e['moment'] != true && e['call'] != true)
           (
             text: e['text']! as String,
             at: switch (e['ms']) {
@@ -624,6 +636,22 @@ Future<void> _declineInBackground(NotificationResponse r) async {
       : null;
   if (callId == null) return;
   WidgetsFlutterBinding.ensureInitialized();
+  await _decline(callId);
+}
+
+/// Decline on NativePush.kt's ringing notification, August closed: a
+/// small engine of its own runs this, to tell the caller, then goes.
+@pragma('vm:entry-point')
+Future<void> declineCallMain(List<String> args) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    if (args.isNotEmpty) await _decline(args.first);
+  } finally {
+    await const MethodChannel('august/decline').invokeMethod<void>('done');
+  }
+}
+
+Future<void> _decline(String callId) async {
   final dir = await DataHome.dir();
   try {
     await File('${dir.path}/$declinedFile').writeAsString(callId, flush: true);

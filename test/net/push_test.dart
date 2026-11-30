@@ -110,8 +110,14 @@ void main() {
   });
 
   test('too big to ride along: said from the kind alone', () async {
-    final n = await Push.describe({'kind': 'call'}, vault: mine, store: store);
-    expect(n!.body, 'Calling you');
+    final n = await Push.describe({'kind': 'msg'}, vault: mine, store: store);
+    expect(n!.body, 'New message');
+    // A call's offer is always too big: its small "ring" has rung for it,
+    // so it says nothing (a "Calling you" without Answer helps no one).
+    expect(
+      await Push.describe({'kind': 'call'}, vault: mine, store: store),
+      isNull,
+    );
   });
 
   test('not sealed by the partner, or not paired: nothing shows', () async {

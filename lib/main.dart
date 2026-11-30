@@ -19,6 +19,7 @@ import 'net/config.dart';
 import 'data/providers.dart';
 import 'net/background_check.dart';
 import 'net/neon_backend.dart';
+import 'platform/call_platform.dart';
 import 'platform/native_push.dart';
 import 'net/lrclib.dart';
 import 'net/neon_calls.dart';
@@ -138,6 +139,7 @@ Future<void> _start() async {
       await Push.init(onWake: () => backend.wake?.call());
       // Opened by a ringing call's Accept: the call screen answers it.
       await Push.launchedFrom();
+      await CallPlatform.launchedFrom();
       // Paired but not allowed to notify (a reinstall drops the permission,
       // and onboarding, which asks, is behind us): ask again. Android shows
       // its prompt until it's allowed or turned down for good.
