@@ -846,6 +846,7 @@ class _List extends StatelessWidget {
         day = d;
         items.add(
           Padding(
+            key: ValueKey('day-$d'),
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Center(
               child: SystemPill(
@@ -859,6 +860,7 @@ class _List extends StatelessWidget {
         dividerShown = true;
         items.add(
           Padding(
+            key: const ValueKey('unread'),
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: RuleLabel('$unread unread'),
           ),
@@ -866,6 +868,9 @@ class _List extends StatelessWidget {
       }
       items.add(
         Padding(
+          // Keyed, so a row keeps its state (a round video playing) when
+          // a new message pushes it up the list.
+          key: ValueKey('row-${m.id}'),
           padding: EdgeInsets.only(
             top: m.reactions.isEmpty ? 4 : 4,
             bottom: m.reactions.isEmpty ? 4 : 0,
@@ -890,6 +895,10 @@ class _List extends StatelessWidget {
       );
     }
     final reversed = items.reversed.toList();
+    // Where each row is now, by its key: a new message moves every row
+    // along one place, and the list finds them again rather than
+    // rebuilding each one (which stopped a round video mid-play).
+    final at = {for (final (i, w) in reversed.indexed) w.key: i};
     return ListView.builder(
       controller: controller,
       reverse: true,
@@ -897,6 +906,7 @@ class _List extends StatelessWidget {
       padding: padding,
       itemCount: reversed.length,
       itemBuilder: (context, i) => reversed[i],
+      findChildIndexCallback: (key) => at[key],
     );
   }
 
@@ -1054,12 +1064,14 @@ class _AppearState extends State<_Appear> with SingleTickerProviderStateMixin {
     super.dispose();
   }
 
+  // The same widgets around the message whether it's popping in or done,
+  // so the end of the pop-in doesn't rebuild it (a round video started
+  // just then would stop).
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _c,
     child: widget.child,
     builder: (context, child) {
-      if (_c.value == 1) return child!;
       final grow = Curves.easeOutBack.transform(_c.value);
       final fade = Curves.easeOut.transform((_c.value * 1.8).clamp(0, 1));
       return Opacity(
