@@ -127,6 +127,7 @@ Future<void> _start() async {
     // The native push handler opens and shows messages as they land.
     backend.store.saved = () => unawaited(NativePush.sync(backend));
     unawaited(NativePush.sync(backend));
+    NativePush.listen();
     if (android) {
       BackgroundCheck.init();
       // The widget's caption redraws it (widget_refresh.dart).

@@ -33,6 +33,7 @@ class MainActivity : FlutterActivity() {
                     engine?.destroy()
                     engine = null
                     callChannel = null
+                    pushChannel = null
                 }
             }
         }
@@ -50,6 +51,19 @@ class MainActivity : FlutterActivity() {
         /// call: Dart takes it as it starts (CallPlatform.launchedFrom) and
         /// opens the call answering.
         private var pendingChoice: Map<String, Any?>? = null
+
+        /// The push channel of the engine running now, if any.
+        private var pushChannel: MethodChannel? = null
+
+        /// Tells the running app [method] on the push channel (a
+        /// notification's Reply or Mark as read); false when August isn't
+        /// running.
+        fun tellApp(method: String, args: Any?): Boolean {
+            val channel = pushChannel ?: return false
+            if (engine == null) return false
+            channel.invokeMethod(method, args)
+            return true
+        }
 
         /// Tells the running app [choice] ("accept" or "decline") for the
         /// call ringing; false when August isn't running.
@@ -114,6 +128,7 @@ class MainActivity : FlutterActivity() {
         if (destroying) {
             engine = null
             callChannel = null
+            pushChannel = null
         }
     }
 
@@ -226,7 +241,9 @@ class MainActivity : FlutterActivity() {
         }
         // What NativePush.kt needs to open and show a push as it lands
         // (native_push.dart).
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "august/push")
+        val pushChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "august/push")
+        MainActivity.pushChannel = pushChannel
+        pushChannel
             .setMethodCallHandler { call, result ->
                 try {
                     when (call.method) {

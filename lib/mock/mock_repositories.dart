@@ -191,6 +191,9 @@ class MockChatRepository implements ChatRepository {
   }
 
   @override
+  void markSeen() {}
+
+  @override
   void cancelDownload(String messageId, String mediaId) {
     final id = '$messageId/$mediaId';
     // The chat already shows it paused, as far as it got.

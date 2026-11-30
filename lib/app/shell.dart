@@ -16,6 +16,7 @@ import '../data/providers.dart';
 import '../data/models.dart';
 import '../features/calls/call_page.dart';
 import '../net/push.dart' show Push;
+import '../platform/native_push.dart';
 import '../features/chat/reminder.dart';
 import '../features/common/overlay.dart';
 import '../features/onboarding/onboarding_pages.dart';
@@ -214,6 +215,15 @@ class _UpdateListenerState extends ConsumerState<_UpdateListener> {
   void initState() {
     super.initState();
     _life; // listening from now
+    // Reply or Mark as read on a notification, August running: as if from
+    // the chat.
+    _actions = NativePush.actions.stream.listen((a) {
+      final messages = ref.read(messagesProvider.notifier);
+      if (a.action == 'reply' && (a.text?.trim().isNotEmpty ?? false)) {
+        messages.send(TextBody(a.text!.trim()));
+      }
+      ref.read(chatRepositoryProvider).markSeen();
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       // Opened by Accept on the ringing notification: straight to the
       // call, answering.
@@ -233,8 +243,11 @@ class _UpdateListenerState extends ConsumerState<_UpdateListener> {
     });
   }
 
+  StreamSubscription<({String action, String? text})>? _actions;
+
   @override
   void dispose() {
+    unawaited(_actions?.cancel());
     _life.dispose();
     super.dispose();
   }

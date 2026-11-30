@@ -82,7 +82,13 @@ class NativePush : BroadcastReceiver() {
         if (env.optString("type") != "msg") return
         val body = env.optJSONObject("body") ?: return
         val notice = describe(body, profile) ?: return
-        val stack = Shown.remember(context, mail, notice.text, moment = notice.moment) ?: return
+        val stack = Shown.remember(
+            context,
+            mail,
+            notice.text,
+            moment = notice.moment,
+            msg = env.optString("id").takeIf { it.isNotEmpty() },
+        ) ?: return
         show(context, profile, notice, stack)
     }
 
@@ -309,8 +315,47 @@ class NativePush : BroadcastReceiver() {
             builder.setStyle(Notification.BigTextStyle().bigText(n.text))
         } else {
             builder.setStyle(conversation(p.name, avatar, stack))
+            replyAndRead(context, builder)
         }
         manager.notify(if (n.moment) "moment" else "messages", if (n.moment) MOMENTS_ID else MESSAGES_ID, builder.build())
+    }
+
+    /// Reply (typed in the notification) and Mark as read (NotifyAction).
+    private fun replyAndRead(context: Context, builder: Notification.Builder) {
+        val reply = PendingIntent.getBroadcast(
+            context,
+            20,
+            Intent(context, NotifyAction::class.java).putExtra(NotifyAction.ACTION, NotifyAction.REPLY),
+            // Mutable: Android puts the typed text in it.
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0),
+        )
+        val read = PendingIntent.getBroadcast(
+            context,
+            21,
+            Intent(context, NotifyAction::class.java).putExtra(NotifyAction.ACTION, NotifyAction.READ),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val icon = Icon.createWithResource(context, R.drawable.ic_notification)
+        builder.addAction(
+            Notification.Action.Builder(icon, "Reply", reply)
+                .addRemoteInput(android.app.RemoteInput.Builder(NotifyAction.TEXT).setLabel("Reply").build())
+                .apply {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY)
+                    }
+                }
+                .build(),
+        )
+        builder.addAction(
+            Notification.Action.Builder(icon, "Mark as read", read)
+                .apply {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        setSemanticAction(Notification.Action.SEMANTIC_ACTION_MARK_AS_READ)
+                    }
+                }
+                .build(),
+        )
     }
 
     /// Their messages since August was last open, oldest first.
@@ -440,6 +485,7 @@ object Shown {
         text: String,
         moment: Boolean = false,
         call: Boolean = false,
+        msg: String? = null,
     ): List<Line>? {
         val f = File(context.filesDir, "notified.json")
         val list = try {
@@ -460,6 +506,8 @@ object Shown {
                 .apply {
                     if (moment) put("moment", true)
                     if (call) put("call", true)
+                    // The message's own id, for "Mark as read".
+                    if (msg != null) put("msg", msg)
                 },
         )
         val kept = JSONArray()

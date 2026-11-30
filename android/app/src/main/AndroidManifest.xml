@@ -99,6 +99,11 @@
                 <action android:name="com.google.android.c2dm.intent.RECEIVE" />
             </intent-filter>
         </receiver>
+        <!-- Reply and Mark as read on a message's notification
+             (NotifyAction.kt). -->
+        <receiver
+            android:name=".NotifyAction"
+            android:exported="false" />
         <!-- Decline on NativePush's ringing notification (CallDecline.kt). -->
         <receiver
             android:name=".CallDecline"

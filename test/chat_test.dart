@@ -71,6 +71,31 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('theirs that waited lands before my reply sent after it', (
+    tester,
+  ) async {
+    final c = await open(tester);
+    final repo = c.read(chatRepositoryProvider) as MockChatRepository;
+    final sentAt = DateTime.now();
+    // Mine, as a notification's Reply leaves it (sent while theirs still
+    // waited on the server).
+    final mine = c.read(messagesProvider.notifier).send(const TextBody('ok!'));
+    repo.push(
+      Incoming(
+        Message(
+          id: 'late',
+          fromMe: false,
+          at: sentAt.subtract(const Duration(minutes: 1)),
+          body: const TextBody('see you at 8?'),
+        ),
+      ),
+    );
+    await settle(tester, 100);
+    final ids = c.read(messagesProvider).map((m) => m.id).toList();
+    expect(ids.indexOf('late'), ids.indexOf(mine.id) - 1);
+    await close(tester);
+  });
+
   testWidgets('a late "delivered" leaves a seen message seen', (tester) async {
     final c = await open(tester);
     final repo = c.read(chatRepositoryProvider) as MockChatRepository;

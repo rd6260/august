@@ -203,6 +203,10 @@ abstract interface class ChatRepository {
   /// Stops it, keeping what has come so far.
   void cancelDownload(String messageId, String mediaId);
 
+  /// Tells your person their messages here are seen, though August isn't
+  /// on screen ("Mark as read" on a notification).
+  void markSeen();
+
   void dispose();
 }
 

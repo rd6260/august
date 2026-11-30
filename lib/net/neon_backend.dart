@@ -755,9 +755,9 @@ class NeonChatRepository implements ChatRepository {
 
   /// Tells the partner their messages that were only "delivered" have been
   /// seen: August is on screen now. Kept for next time if it can't send.
-  Future<void> _markSeen() async {
+  Future<void> _markSeen({bool anyway = false}) async {
     final ids = b.store.unseen;
-    if (_closed || ids.isEmpty || !b.isOpen()) return;
+    if (_closed || ids.isEmpty || !(anyway || b.isOpen())) return;
     b.store
       ..unseen = const []
       ..changed();
@@ -1183,6 +1183,9 @@ class NeonChatRepository implements ChatRepository {
       ..messages = messages
       ..changed();
   }
+
+  @override
+  void markSeen() => unawaited(_markSeen(anyway: true));
 
   @override
   void dispose() {

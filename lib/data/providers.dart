@@ -584,6 +584,19 @@ class MessagesNotifier extends Notifier<List<Message>> {
     return [for (final m in repo.history()) _settled(m)];
   }
 
+  /// [message] from them, added in its place: after everything, unless
+  /// messages of mine came after it (a reply from a notification, sent
+  /// while theirs still waited on the server); then before those.
+  static List<Message> _placed(List<Message> state, Message message) {
+    var i = state.length;
+    while (i > 0 &&
+        state[i - 1].fromMe &&
+        state[i - 1].at.isAfter(message.at)) {
+      i--;
+    }
+    return [...state.sublist(0, i), message, ...state.sublist(i)];
+  }
+
   /// A call row left going by an August that closed mid-call: it's over.
   static Message _settled(Message m) => switch (m.body) {
     CallBody(:final video, :final outcome) when outcome.going => m.copyWith(
@@ -606,7 +619,7 @@ class MessagesNotifier extends Notifier<List<Message>> {
         // in place.
         state = state.any((m) => m.id == message.id)
             ? [for (final m in state) m.id == message.id ? message : m]
-            : [...state, message];
+            : _placed(state, message);
         // A moment from them, just sent: its row opens as a card. One
         // caught up on later (from history, or after a long sleep) doesn't.
         if (message.body is MomentBody &&
