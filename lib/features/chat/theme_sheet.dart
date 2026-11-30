@@ -10,7 +10,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/icons/v_icons.dart';
 import '../../core/theme/v_colors.dart';
-import '../../core/theme/v_palette.dart';
 import '../../core/theme/v_text.dart';
 import '../../core/widgets/v_buttons.dart';
 import '../../core/widgets/v_glass.dart';
@@ -121,8 +120,10 @@ class _ThemeSheetState extends ConsumerState<ThemeSheet> {
             duration: fade,
             padding: EdgeInsets.all(lifted ? 12 : 0),
             decoration: BoxDecoration(
+              // The sheet's glass, a little more solid: no blur behind it
+              // here, and it must read over the chat.
               color: lifted
-                  ? VGlass.fill(context, VPalette.of(context).glassSheet)
+                  ? VInk.surfaceOf(context).withValues(alpha: 0.85)
                   : VColors.transparent,
               borderRadius: BorderRadius.circular(18),
             ),
@@ -146,7 +147,9 @@ class _ThemeSheetState extends ConsumerState<ThemeSheet> {
       onChangeEnd: () => setState(() => _adjusting = null),
     );
 
-    // The clean look: soft swatches, "+" and sliders, no outlines.
+    // The chat's plus-menu look: a floating card of frosted glass, the
+    // chat blurred through it (undimmed: the change shows on it), soft
+    // swatches, "+" and sliders, no outlines.
     return VQuiet(
       child: Stack(
         children: [
@@ -156,32 +159,31 @@ class _ThemeSheetState extends ConsumerState<ThemeSheet> {
             ),
           ),
           Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
+            left: 10,
+            right: 10,
+            bottom: MediaQuery.paddingOf(context).bottom + 10,
             child: Stack(
               children: [
-                // The sheet itself, faded out while a slider is dragged.
+                // The card itself, faded out while a slider is dragged.
                 Positioned.fill(
                   child: AnimatedOpacity(
                     opacity: away ? 0 : 1,
                     duration: fade,
                     child: VGlass(
-                      radius: 28,
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(28),
-                      ),
-                      tint: VPalette.of(context).glassSheet,
-                      blur: 14,
+                      radius: 32,
+                      frosted: true,
+                      blur: 30,
+                      tint: VInk.surfaceOf(context).withValues(alpha: 0.5),
                       border: false,
                       child: const SizedBox.expand(),
                     ),
                   ),
                 ),
-                SafeArea(
-                  top: false,
+                MediaQuery.removePadding(
+                  context: context,
+                  removeBottom: true,
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 22),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
