@@ -20,12 +20,14 @@ class DropItem<T> {
 /// A small floating menu that drops from the button at [anchor] (its
 /// rect on screen), right-aligned under it, with a subtle pop. A tap
 /// anywhere else closes it with nothing. The same glass card as the
-/// chat's long-press menu.
+/// chat's long-press menu; or, [clear], the chat's clean frosted glass
+/// ([VClearGlass], as its plus menu).
 Future<T?> showDropMenu<T>(
   BuildContext context, {
   required Rect anchor,
   required List<DropItem<T>> items,
   Color? tint,
+  bool clear = false,
 }) {
   return Navigator.of(context, rootNavigator: true).push<T>(
     PageRouteBuilder<T>(
@@ -40,6 +42,7 @@ Future<T?> showDropMenu<T>(
         items: items,
         animation: animation,
         tint: tint,
+        clear: clear,
       ),
       transitionsBuilder: (_, _, _, child) => child,
     ),
@@ -59,7 +62,11 @@ class _DropMenu<T> extends StatelessWidget {
     required this.items,
     required this.animation,
     this.tint,
+    this.clear = false,
   });
+
+  /// In the chat's clean frosted glass.
+  final bool clear;
 
   /// The card's glass tint; the sheet's by default.
   final Color? tint;
@@ -80,30 +87,33 @@ class _DropMenu<T> extends StatelessWidget {
         child: ColoredBox(color: ink.withValues(alpha: 0.14)),
       ),
     );
+    final rows = ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, it) in items.indexed) ...[
+            if (i > 0) divider(),
+            ActionRow(it.icon, it.label, () {
+              HapticFeedback.selectionClick();
+              Navigator.of(context).pop(it.value);
+            }),
+          ],
+        ],
+      ),
+    );
     final card = SizedBox(
       width: 240,
-      child: VGlass(
-        radius: 20,
-        tint: tint ?? VPalette.of(context).glassSheet,
-        blur: 14,
-        border: false,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (i, it) in items.indexed) ...[
-                if (i > 0) divider(),
-                ActionRow(it.icon, it.label, () {
-                  HapticFeedback.selectionClick();
-                  Navigator.of(context).pop(it.value);
-                }),
-              ],
-            ],
-          ),
-        ),
-      ),
+      child: clear
+          ? VClearGlass(radius: 20, tint: tint, child: rows)
+          : VGlass(
+              radius: 20,
+              tint: tint ?? VPalette.of(context).glassSheet,
+              blur: 14,
+              border: false,
+              child: rows,
+            ),
     );
     final grow = CurvedAnimation(
       parent: animation,

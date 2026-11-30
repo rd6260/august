@@ -227,6 +227,7 @@ class _AllMediaPageState extends ConsumerState<AllMediaPage> {
     final pick = await showDropMenu<String>(
       context,
       anchor: anchor,
+      clear: true,
       items: const [
         DropItem('share', 'Share', VIcon.share),
         DropItem('save', 'Save', VIcon.download),
@@ -319,31 +320,35 @@ class _AllMediaPageState extends ConsumerState<AllMediaPage> {
             : '${picked.length} selected',
         action: picked == null
             ? null
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  VPill('Cancel', onTap: () => setState(() => _picked = null)),
-                  const SizedBox(width: 8),
-                  Builder(
-                    builder: (b) => Semantics(
-                      button: true,
-                      label: 'More',
-                      child: VCircleButton(
-                        icon: VIcon.more,
-                        size: 40,
-                        onTap: () {
-                          final box = b.findRenderObject()! as RenderBox;
-                          unawaited(
-                            _menu(
-                              box.localToGlobal(Offset.zero) & box.size,
-                              media,
-                            ),
-                          );
-                        },
+            // The chat's clean look, as its call and poke buttons: soft
+            // fills, no outlines.
+            : VQuiet(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      height: 40,
+                      child: VPill(
+                        'Cancel',
+                        style: VText.inter(14, weight: 500),
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        onTap: () => setState(() => _picked = null),
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    Builder(
+                      builder: (b) => Semantics(
+                        button: true,
+                        label: 'More',
+                        child: VCircleButton(
+                          icon: VIcon.more,
+                          size: 40,
+                          onTap: () => unawaited(_menu(rectOf(b), media)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
         children: [
           if (media.isEmpty)
