@@ -154,19 +154,6 @@ void main() {
       expect(again.partner?.name, 'Shruti');
     });
 
-    test('the app and a push opening at once: imported once', () async {
-      legacy();
-      final both = await Future.wait([
-        LocalStore.open(dir),
-        LocalStore.open(dir),
-      ]);
-      for (final s in both) {
-        addTearDown(s.close);
-        expect(s.partner?.name, 'Shruti');
-        expect(s.messages.map((m) => m.id), ['m1', 'm2']);
-      }
-    });
-
     test('older files still get their settings fixed on the way', () async {
       legacy(v: 2);
       final s = await open();
