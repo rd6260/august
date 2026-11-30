@@ -66,6 +66,71 @@ void main() {
     expect(n.moment, isTrue);
   });
 
+  test('a photo, a voice note, a song: what it is, not "New message"', () {
+    const photo = Media(id: 'p', art: 0);
+    expect(Push.said(const PhotoBody([photo]), name: 'Shruti'), '📷 Photo');
+    expect(
+      Push.said(const PhotoBody([photo, photo, photo]), name: 'Shruti'),
+      '📷 3 photos',
+    );
+    expect(
+      Push.said(const PhotoBody([photo], caption: ' us '), name: 'Shruti'),
+      '📷 us',
+    );
+    expect(
+      Push.said(
+        const VideoBody(Media(id: 'v', art: 0, duration: Duration(seconds: 7))),
+        name: 'Shruti',
+      ),
+      '🎥 Video (0:07)',
+    );
+    expect(
+      Push.said(
+        const VoiceBody(length: Duration(seconds: 72), wave: []),
+        name: 'Shruti',
+      ),
+      '🎤 Voice note (1:12)',
+    );
+    expect(
+      Push.said(
+        const MusicBody(
+          Song(
+            videoId: 'x',
+            title: 'Yellow',
+            artist: 'Coldplay',
+            length: Duration(minutes: 4),
+            art: 0,
+          ),
+          start: Duration.zero,
+        ),
+        name: 'Shruti',
+      ),
+      '🎵 Yellow · Coldplay',
+    );
+    expect(
+      Push.said(
+        const SystemBody(SystemKind.wallpaper, 'You changed the wallpaper'),
+        name: 'Shruti',
+      ),
+      'Shruti changed the wallpaper',
+    );
+  });
+
+  test('with message text off, a photo is just "New message"', () async {
+    store.settings = store.settings.copyWith(showPreview: false);
+    final n = await Push.describe(
+      {
+        'kind': 'msg',
+        'body': await seal(
+          const PhotoBody([Media(id: 'p', art: 0)], caption: 'secret'),
+        ),
+      },
+      vault: mine,
+      store: store,
+    );
+    expect(n!.body, 'New message');
+  });
+
   test('a message says which one came, for its "delivered"', () async {
     final arrived = <String>[];
     await Push.describe(

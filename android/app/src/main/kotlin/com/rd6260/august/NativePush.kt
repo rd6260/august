@@ -203,8 +203,8 @@ class NativePush : BroadcastReceiver() {
     /// As Push.describe says it (push.dart).
     private fun describe(body: JSONObject, p: PushProfile.Profile): Notice? =
         when (body.optString("t")) {
-            "text" -> Notice(
-                if (p.preview) body.optString("text") else "New message",
+            "text", "photo", "video", "round", "voice", "music", "meme", "sticker", "system" -> Notice(
+                if (p.preview) said(body, p.name) else "New message",
                 moment = false,
                 color = ACCENT,
             )
@@ -230,6 +230,46 @@ class NativePush : BroadcastReceiver() {
             )
             else -> Notice("New message", moment = false, color = ACCENT)
         }
+
+    /// As Push.said (push.dart): what a message is, with "Show message
+    /// text" on. Kept the same.
+    private fun said(body: JSONObject, name: String): String {
+        fun time(ms: Long): String {
+            if (ms <= 0) return ""
+            val s = ms / 1000
+            return " (${s / 60}:${(s % 60).toString().padStart(2, '0')})"
+        }
+        return when (body.optString("t")) {
+            "text" -> body.optString("text")
+            "photo" -> {
+                val caption = body.optString("caption").trim()
+                val n = body.optJSONArray("photos")?.length() ?: 1
+                when {
+                    caption.isNotEmpty() && caption != "null" -> "📷 $caption"
+                    n > 1 -> "📷 $n photos"
+                    else -> "📷 Photo"
+                }
+            }
+            "video" -> "🎥 Video" + time(body.optJSONObject("video")?.optLong("ms") ?: 0)
+            "round" -> "📹 Round video" + time(body.optJSONObject("video")?.optLong("ms") ?: 0)
+            "voice" -> "🎤 Voice note" + time(body.optLong("ms"))
+            "music" -> body.optJSONObject("song").let {
+                "🎵 ${it?.optString("title") ?: ""} · ${it?.optString("artist") ?: ""}"
+            }
+            "meme" -> when (body.optString("kind")) {
+                "gif" -> "GIF"
+                "sticker" -> "Sticker"
+                "clip" -> "🎬 Clip"
+                else -> "🖼 Meme"
+            }
+            "sticker" -> "Sticker"
+            "system" -> body.optString("text").let {
+                // Their "You changed the wallpaper" is theirs: by name here.
+                if (it.startsWith("You ")) "$name ${it.substring(4)}" else it
+            }
+            else -> "New message"
+        }
+    }
 
     private fun show(
         context: Context,

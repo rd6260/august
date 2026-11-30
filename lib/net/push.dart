@@ -327,15 +327,17 @@ abstract final class Push {
           moment: true,
           tint: null,
         ),
-        // The text only with "Show message text" on (Settings ›
-        // Notifications); otherwise just that something came.
-        TextBody(:final text) when store.settings.showPreview => (
+        // What it is (the text, "📷 Photo", "🎤 Voice note (0:12)" and so
+        // on) only with "Show message text" on (Settings › Notifications);
+        // otherwise just that something came. NativePush.kt says the same.
+        final body => (
           title: name,
-          body: text,
+          body: store.settings.showPreview
+              ? said(body, name: name)
+              : 'New message',
           moment: false,
           tint: null,
         ),
-        _ => (title: name, body: 'New message', moment: false, tint: null),
       };
     }
     // Too big to ride in the push: said from the kind alone. (A call's
@@ -349,6 +351,41 @@ abstract final class Push {
       ),
       'msg' => (title: name, body: 'New message', moment: false, tint: null),
       _ => null,
+    };
+  }
+
+  /// A message from [name] as its notification says it, with "Show
+  /// message text" on. Kept the same as NativePush.kt's `said`.
+  static String said(Body body, {required String name}) {
+    String time(Duration? d) {
+      if (d == null || d == Duration.zero) return '';
+      final s = d.inSeconds;
+      return ' (${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')})';
+    }
+
+    return switch (body) {
+      TextBody(:final text) => text,
+      PhotoBody(:final photos, :final caption) =>
+        caption != null && caption.trim().isNotEmpty
+            ? '📷 ${caption.trim()}'
+            : photos.length > 1
+            ? '📷 ${photos.length} photos'
+            : '📷 Photo',
+      VideoBody(:final video) => '🎥 Video${time(video.duration)}',
+      RoundVideoBody(:final video) => '📹 Round video${time(video.duration)}',
+      VoiceBody(:final length) => '🎤 Voice note${time(length)}',
+      MusicBody(:final song) => '🎵 ${song.title} · ${song.artist}',
+      MemeBody(:final meme) => switch (meme.kind) {
+        MemeKind.gif => 'GIF',
+        MemeKind.sticker => 'Sticker',
+        MemeKind.clip => '🎬 Clip',
+        MemeKind.meme => '🖼 Meme',
+      },
+      StickerBody() => 'Sticker',
+      // Their "You changed the wallpaper" is theirs: by name here.
+      SystemBody(:final text) =>
+        text.startsWith('You ') ? '$name ${text.substring(4)}' : text,
+      _ => 'New message',
     };
   }
 
