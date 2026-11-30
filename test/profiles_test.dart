@@ -33,22 +33,16 @@ void main() {
     expect(await Profiles.current(), 'test-1');
   });
 
-  test('a new profile has its own folder and name; pairing shows', () async {
+  test('a new profile has its own folder and name', () async {
     final p = await Profiles.create('Tester Two');
     expect(p.id, startsWith('tester-two-'));
     expect(Directory('${root.path}/profiles/${p.id}').existsSync(), isTrue);
-    File('${root.path}/profiles/${p.id}/moose.json').writeAsStringSync(
-      jsonEncode({
-        'partner': {'id': 'x', 'name': 'Shruti', 'pubkey': 'k'},
-      }),
-    );
     final all = await Profiles.all();
     expect(all.map((p) => p.name), ['Main', 'Tester Two']);
-    expect(all.last.partner, 'Shruti');
-    expect(all.first.partner, isNull);
+    expect(all.last.partner, isNull);
   });
 
-  test('the partner shows from the profile\'s database too', () async {
+  test('the partner shows, from the profile\'s database', () async {
     final p = await Profiles.create('Tester Three');
     final store = await LocalStore.open(
       Directory('${root.path}/profiles/${p.id}'),

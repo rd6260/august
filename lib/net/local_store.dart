@@ -67,9 +67,14 @@ class LocalStore {
   static Future<LocalStore> open(Directory dir) async {
     await dir.create(recursive: true);
     final s = LocalStore._(AugustDb.open(File('${dir.path}/august.db')));
-    // TODO(0.37.0): remove, with _importJson; see AGENT.md › Pending
-    // clean-ups.
-    await s._importJson(dir);
+    // TODO(0.38.0): remove; see AGENT.md › Pending clean-ups. The backup
+    // of moose.json that 0.36.0's move into the database left.
+    try {
+      final old = File('${dir.path}/moose.json.pre-drift');
+      if (old.existsSync()) await old.delete();
+    } on FileSystemException {
+      // Gone already (another opener).
+    }
     await s._load();
     return s;
   }
@@ -89,10 +94,6 @@ class LocalStore {
     final j = <String, Object?>{
       for (final row in kept) row.key: jsonDecode(row.value),
     };
-    // A new database is today's version: the fixes for old files in _read
-    // are for moose.json's settings, not for it.
-    final fresh = !j.containsKey('v');
-    if (fresh) j['v'] = 3;
     _read(j);
     final rows = await (_db.select(
       _db.storedMessages,
@@ -102,8 +103,8 @@ class LocalStore {
         _message((jsonDecode(r.data) as Map).cast<String, Object?>()),
     ];
     _remember();
-    // Not written yet: the next save marks it.
-    if (fresh) _savedKept.remove('v');
+    // A new database: its version isn't written yet, so the next save does.
+    if (!j.containsKey('v')) _savedKept.remove('v');
   }
 
   /// Marks everything in memory now as what the database holds.
@@ -146,11 +147,6 @@ class LocalStore {
     ];
     final st = (j['settings'] as Map?)?.cast<String, Object?>();
     if (st != null) settings = AppSettings.fromJson(st);
-    // Before v2, hiding in recents (which blocks screenshots) was on by
-    // default; it's off unless chosen now.
-    if (((j['v'] as num?) ?? 1) < 2) {
-      settings = settings.copyWith(hideInRecents: false);
-    }
   }
 
   /// Every kept value but the messages, by key: the objects themselves,
@@ -341,67 +337,6 @@ class LocalStore {
       to,
     ]);
     await _load();
-  }
-
-  // TODO(0.37.0): remove _importJson and its call in open; see AGENT.md ›
-  // Pending clean-ups.
-  /// The one-time move from `moose.json` (up to 0.35) into the database.
-  /// The file is renamed to `moose.json.pre-drift` after, as a backup.
-  ///
-  /// The app and a background isolate (a push) may both open the store
-  /// first after the update: the import's first statement takes the
-  /// database's write lock, so the second waits, then sees it done.
-  Future<void> _importJson(Directory dir) async {
-    final file = File('${dir.path}/moose.json');
-    if (!file.existsSync()) return;
-    var imported = false;
-    await _db.transaction(() async {
-      // A write first: holds the lock for the rest of this.
-      await _db.customStatement(
-        "INSERT OR REPLACE INTO kept(key, value) VALUES ('importing', '1')",
-      );
-      final done = await (_db.select(
-        _db.kept,
-      )..where((k) => k.key.equals('v'))).getSingleOrNull();
-      if (done == null && file.existsSync()) {
-        try {
-          final j = (jsonDecode(await file.readAsString()) as Map)
-              .cast<String, Object?>();
-          _read(j);
-          messages = [
-            for (final m in (j['messages'] as List?) ?? const [])
-              _message((m as Map).cast<String, Object?>()),
-          ];
-        } on Object {
-          // A torn file: start from nothing rather than not at all.
-        }
-        await _db.batch((b) {
-          b
-            ..insertAllOnConflictUpdate(_db.kept, [
-              for (final key in _values().keys)
-                KeptCompanion.insert(key: key, value: jsonEncode(_encode(key))),
-            ])
-            ..insertAllOnConflictUpdate(_db.storedMessages, [
-              for (final (i, m) in messages.indexed)
-                StoredMessagesCompanion.insert(
-                  id: m.id,
-                  seq: i,
-                  data: jsonEncode(_stored(m)),
-                ),
-            ]);
-        });
-        imported = true;
-      }
-      await _db.customStatement("DELETE FROM kept WHERE key = 'importing'");
-    });
-    if (!imported) return;
-    try {
-      await file.rename('${dir.path}/moose.json.pre-drift');
-      final tmp = File('${dir.path}/moose.json.tmp');
-      if (tmp.existsSync()) await tmp.delete();
-    } on FileSystemException {
-      // The other opener moved it already.
-    }
   }
 
   /// Forgets the partner and the conversation (unpair).

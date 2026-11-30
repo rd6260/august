@@ -1,14 +1,12 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:august/data/models.dart';
 import 'package:august/net/api.dart';
 import 'package:august/net/local_store.dart';
-import 'package:august/net/wire.dart';
 
-/// The store in `august.db` (drift): saves only what changed, keeps the
-/// order, and takes over a `moose.json` from before once.
+/// The store in `august.db` (drift): saves only what changed, and keeps
+/// the order.
 void main() {
   late Directory dir;
 
@@ -110,55 +108,5 @@ void main() {
     final again = await open();
     expect(again.paired, isFalse);
     expect(again.messages, isEmpty);
-  });
-
-  // TODO(0.37.0): remove with the moose.json import; see AGENT.md ›
-  // Pending clean-ups.
-  group('from moose.json (up to 0.35)', () {
-    void legacy({int v = 3}) {
-      Map<String, Object?> stored(Message m) => {
-        ...Wire.fromMessage(m, local: true),
-        'me': m.fromMe,
-        'd': m.delivery.name,
-      };
-      File('${dir.path}/moose.json').writeAsStringSync(
-        jsonEncode({
-          'v': v,
-          'me': 'Rohan',
-          'partner': {'id': 'x', 'name': 'Shruti', 'pubkey': 'k'},
-          'since': '2026-01-01T00:00:00.000',
-          'settings': {'hideInRecents': true},
-          'unseen': ['m2'],
-          'messages': [
-            stored(text('m1', 'first')),
-            stored(text('m2', 'second', me: false)),
-          ],
-        }),
-      );
-    }
-
-    test('imported once, and the file kept as a backup', () async {
-      legacy();
-      final s = await open();
-      expect(s.myName, 'Rohan');
-      expect(s.partner?.name, 'Shruti');
-      expect(s.unseen, ['m2']);
-      expect(s.messages.map((m) => m.id), ['m1', 'm2']);
-      expect(s.messages[1].fromMe, isFalse);
-      expect(File('${dir.path}/moose.json').existsSync(), isFalse);
-      expect(File('${dir.path}/moose.json.pre-drift').existsSync(), isTrue);
-      await s.close();
-      // Opened again: from the database, nothing twice.
-      final again = await open();
-      expect(again.messages.map((m) => m.id), ['m1', 'm2']);
-      expect(again.partner?.name, 'Shruti');
-    });
-
-    test('older files still get their settings fixed on the way', () async {
-      legacy(v: 1);
-      final s = await open();
-      // Before v2, hiding in recents was on by default; off now.
-      expect(s.settings.hideInRecents, isFalse);
-    });
   });
 }

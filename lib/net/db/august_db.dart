@@ -21,9 +21,9 @@ class StoredMessages extends Table {
   Set<Column> get primaryKey => {id};
 }
 
-/// Everything else, a JSON value under each of the keys the old
-/// `moose.json` had at its top level (partner, settings, theme, doodles,
-/// stickers, …): small, and each written only when it changes.
+/// Everything else, a JSON value under each key (partner, settings,
+/// theme, doodles, stickers, …): small, and each written only when it
+/// changes.
 class Kept extends Table {
   TextColumn get key => text()();
   TextColumn get value => text()();

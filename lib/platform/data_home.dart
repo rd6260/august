@@ -130,15 +130,6 @@ abstract final class Profiles {
         // Not readable: as if not set up.
       }
     }
-    // TODO(0.37.0): remove this moose.json fallback; see AGENT.md ›
-    // Pending clean-ups.
-    try {
-      final j = jsonDecode(File('$dir/moose.json').readAsStringSync());
-      final p = (j as Map)['partner'];
-      if (p is Map) return p['name'] as String?;
-    } on Object {
-      // Not set up yet.
-    }
     return null;
   }
 
@@ -197,22 +188,9 @@ abstract final class Profiles {
     await to.create(recursive: true);
     await File('${to.path}/profile.json')
         .writeAsString(jsonEncode({'name': 'Main'}));
-    // TODO(0.37.0): drop the moose.json checks here; see AGENT.md ›
-    // Pending clean-ups.
-    if (!File('${from.path}/august.db').existsSync() &&
-        !File('${from.path}/moose.json').existsSync()) {
-      return;
-    }
+    if (!File('${from.path}/august.db').existsSync()) return;
     await _copy(from, to);
     // Stored media paths point into the old folder; point them here.
-    final json = File('${to.path}/moose.json');
-    if (json.existsSync()) {
-      final text = await json.readAsString();
-      await json.writeAsString(
-        text.replaceAll(from.path, to.path),
-        flush: true,
-      );
-    }
     final store = await LocalStore.open(to);
     await store.movePaths(from.path, to.path);
     await store.close();
