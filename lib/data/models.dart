@@ -851,7 +851,6 @@ class AppSettings {
     this.enterSends = false,
     this.autoplayGifs = true,
     this.autoDownload = AutoDownload.wifi,
-    this.showPreview = true,
     this.appLock = true,
     this.lockAfter = LockAfter.s30,
     this.hideInRecents = false,
@@ -860,12 +859,12 @@ class AppSettings {
     this.backgroundCheck = false,
     this.notifications = true,
     this.hideContent = false,
+    this.hideCalls = false,
   });
 
   final bool enterSends;
   final bool autoplayGifs;
   final AutoDownload autoDownload;
-  final bool showPreview;
   final bool appLock;
   final LockAfter lockAfter;
   final bool hideInRecents;
@@ -889,15 +888,18 @@ class AppSettings {
   /// set still ring.
   final bool notifications;
 
-  /// Every notification says only "August · New message" (a call,
-  /// "Incoming call"): no name, picture, text or kind.
+  /// Every notification but a call's says only "August · New message":
+  /// no name, picture, text or kind (a poke too).
   final bool hideContent;
+
+  /// No ringing notification for a call (nor one for its row); in August,
+  /// it still rings.
+  final bool hideCalls;
 
   Map<String, Object?> toJson() => {
     'enterSends': enterSends,
     'autoplayGifs': autoplayGifs,
     'autoDownload': autoDownload.name,
-    'showPreview': showPreview,
     'appLock': appLock,
     'lockAfter': lockAfter.name,
     'hideInRecents': hideInRecents,
@@ -906,6 +908,7 @@ class AppSettings {
     'backgroundCheck': backgroundCheck,
     'notifications': notifications,
     'hideContent': hideContent,
+    'hideCalls': hideCalls,
   };
 
   factory AppSettings.fromJson(Map<String, Object?> j) {
@@ -915,7 +918,6 @@ class AppSettings {
       autoplayGifs: j['autoplayGifs'] as bool? ?? d.autoplayGifs,
       autoDownload:
           AutoDownload.values.asNameMap()[j['autoDownload']] ?? d.autoDownload,
-      showPreview: j['showPreview'] as bool? ?? d.showPreview,
       appLock: j['appLock'] as bool? ?? d.appLock,
       lockAfter: LockAfter.values.asNameMap()[j['lockAfter']] ?? d.lockAfter,
       hideInRecents: j['hideInRecents'] as bool? ?? d.hideInRecents,
@@ -924,6 +926,7 @@ class AppSettings {
       backgroundCheck: j['backgroundCheck'] as bool? ?? d.backgroundCheck,
       notifications: j['notifications'] as bool? ?? d.notifications,
       hideContent: j['hideContent'] as bool? ?? d.hideContent,
+      hideCalls: j['hideCalls'] as bool? ?? d.hideCalls,
     );
   }
 
@@ -931,7 +934,6 @@ class AppSettings {
     bool? enterSends,
     bool? autoplayGifs,
     AutoDownload? autoDownload,
-    bool? showPreview,
     bool? appLock,
     LockAfter? lockAfter,
     bool? hideInRecents,
@@ -940,11 +942,11 @@ class AppSettings {
     bool? backgroundCheck,
     bool? notifications,
     bool? hideContent,
+    bool? hideCalls,
   }) => AppSettings(
     enterSends: enterSends ?? this.enterSends,
     autoplayGifs: autoplayGifs ?? this.autoplayGifs,
     autoDownload: autoDownload ?? this.autoDownload,
-    showPreview: showPreview ?? this.showPreview,
     appLock: appLock ?? this.appLock,
     lockAfter: lockAfter ?? this.lockAfter,
     hideInRecents: hideInRecents ?? this.hideInRecents,
@@ -953,5 +955,6 @@ class AppSettings {
     backgroundCheck: backgroundCheck ?? this.backgroundCheck,
     notifications: notifications ?? this.notifications,
     hideContent: hideContent ?? this.hideContent,
+    hideCalls: hideCalls ?? this.hideCalls,
   );
 }

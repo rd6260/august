@@ -150,12 +150,14 @@ void main() {
     final s = () => c.read(settingsProvider);
     expect(s().notifications, isTrue);
     expect(s().hideContent, isFalse);
+    expect(s().hideCalls, isFalse);
 
-    await t.tap(toggle('Hide name and message'));
+    await t.tap(toggle('Hide content'));
     await t.pump(const Duration(milliseconds: 100));
     expect(s().hideContent, isTrue);
-    // Hidden says nothing of the text: that switch is off and out of reach.
-    expect(t.widget<VSwitch>(toggle('Show message text')).value, isFalse);
+    await t.tap(toggle('Hide calls'));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(s().hideCalls, isTrue);
 
     await t.tap(toggle('Allow notifications'));
     await t.pump(const Duration(milliseconds: 100));

@@ -32,8 +32,15 @@ import '../platform/on_screen.dart';
 import 'wire.dart';
 
 /// What a notification says: who, what, whether it's a moment (the loud
-/// channel), and its colour ([tint], ARGB; a moment's own).
-typedef Notice = ({String title, String body, bool moment, int? tint});
+/// channel), its colour ([tint], ARGB; a moment's own), and whether it's a
+/// call's row (never hidden as content; "Hide calls" leaves it out).
+typedef Notice = ({
+  String title,
+  String body,
+  bool moment,
+  int? tint,
+  bool call,
+});
 
 /// Firebase Cloud Messaging: the API sends a data-only wake-up when mail
 /// lands, and this turns it into a notification. The sealed envelope rides
@@ -123,7 +130,6 @@ abstract final class Push {
     required String name,
     required bool video,
     required String callId,
-    bool hide = false,
   }) async {
     if (await OnScreen.now()) return;
     // Rung already, by NativePush.kt as the push landed (or by a push and
@@ -133,13 +139,8 @@ abstract final class Push {
     }
     await _local.show(
       id: ringId,
-      // Hidden: not who, nor what kind.
-      title: hide ? 'August' : name,
-      body: hide
-          ? 'Incoming call'
-          : video
-          ? 'Video call'
-          : 'Voice call',
+      title: name,
+      body: video ? 'Video call' : 'Voice call',
       payload: 'call:$callId',
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
@@ -286,18 +287,21 @@ abstract final class Push {
     );
     // Notifications off (Settings › Notifications): none at all.
     if (n == null || !settings.notifications) return null;
+    // A call's row: with "Hide calls", none; it isn't hidden as content.
+    if (n.call) return settings.hideCalls ? null : n;
     // Hidden: who, what and what kind, all left out.
     if (settings.hideContent) return hidden;
     return n;
   }
 
-  /// What a notification says with "Hide name and message" on, whatever
-  /// came (a moment too: its louder channel would give it away).
+  /// What a notification says with "Hide content" on, whatever came but a
+  /// call (a poke too: its louder channel would give it away).
   static const Notice hidden = (
     title: 'August',
     body: 'New message',
     moment: false,
     tint: null,
+    call: false,
   );
 
   static Future<Notice?> _describe(
@@ -327,13 +331,9 @@ abstract final class Push {
         final sent = DateTime.tryParse(data['at'] as String? ?? '');
         final fresh =
             sent == null || DateTime.now().difference(sent).inSeconds < 45;
-        if (fresh && store.settings.notifications) {
-          await ring(
-            name: name,
-            video: video,
-            callId: id,
-            hide: store.settings.hideContent,
-          );
+        final s = store.settings;
+        if (fresh && s.notifications && !s.hideCalls) {
+          await ring(name: name, video: video, callId: id);
         }
       } else {
         await stopRinging();
@@ -356,29 +356,30 @@ abstract final class Push {
           body: '${moment.emoji} ${moment.row(fromMe: false, partner: name)}',
           moment: true,
           tint: moment.color.toARGB32(),
+          call: false,
         ),
         ReminderBody(:final title) => (
           title: name,
           body: '⏰ Set a reminder: $title',
           moment: false,
           tint: null,
+          call: false,
         ),
         CallBody(:final video) => (
           title: name,
           body: video ? 'Video call' : 'Voice call',
           moment: true,
           tint: null,
+          call: true,
         ),
-        // What it is (the text, "📷 Photo", "🎤 Voice note (0:12)" and so
-        // on) only with "Show message text" on (Settings › Notifications);
-        // otherwise just that something came. NativePush.kt says the same.
+        // What it is: the text, "📷 Photo", "🎤 Voice note (0:12)" and so
+        // on. NativePush.kt says the same.
         final body => (
           title: name,
-          body: store.settings.showPreview
-              ? said(body, name: name)
-              : 'New message',
+          body: said(body, name: name),
           moment: false,
           tint: null,
+          call: false,
         ),
       };
     }
@@ -390,14 +391,21 @@ abstract final class Push {
         body: 'Sent you something 💗',
         moment: true,
         tint: VMoment.hug.color.toARGB32(),
+        call: false,
       ),
-      'msg' => (title: name, body: 'New message', moment: false, tint: null),
+      'msg' => (
+        title: name,
+        body: 'New message',
+        moment: false,
+        tint: null,
+        call: false,
+      ),
       _ => null,
     };
   }
 
-  /// A message from [name] as its notification says it, with "Show
-  /// message text" on. Kept the same as NativePush.kt's `said`.
+  /// A message from [name] as its notification says it. Kept the same as
+  /// NativePush.kt's `said`.
   static String said(Body body, {required String name}) {
     String time(Duration? d) {
       if (d == null || d == Duration.zero) return '';
@@ -679,7 +687,7 @@ Future<void> _background(RemoteMessage message) async {
     debugPrint('push: $e');
     final kind = message.data['kind'];
     if (kind != 'msg' && kind != 'moment') return;
-    // Nothing about them: the settings ("Hide name and message",
+    // Nothing about them: the settings ("Hide content",
     // notifications off) couldn't be read either.
     try {
       await Push.show(Push.hidden, id: 1, key: mail);

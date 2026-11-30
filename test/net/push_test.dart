@@ -43,19 +43,6 @@ void main() {
     expect(n.body, 'see you at 8');
   });
 
-  test('with message text off, it says only that something came', () async {
-    store.settings = store.settings.copyWith(showPreview: false);
-    final n = await Push.describe(
-      {'kind': 'msg', 'body': await seal(const TextBody('the secret'))},
-      vault: mine,
-      store: store,
-    );
-    expect(n!.title, 'Shruti');
-    expect(n.body, 'New message');
-    expect(n.body, isNot(contains('secret')));
-    expect(n.moment, isFalse);
-  });
-
   test('a moment is opened and named, on the loud channel', () async {
     final n = await Push.describe(
       {'kind': 'moment', 'body': await seal(const MomentBody(VMoment.hug))},
@@ -116,21 +103,6 @@ void main() {
     );
   });
 
-  test('with message text off, a photo is just "New message"', () async {
-    store.settings = store.settings.copyWith(showPreview: false);
-    final n = await Push.describe(
-      {
-        'kind': 'msg',
-        'body': await seal(
-          const PhotoBody([Media(id: 'p', art: 0)], caption: 'secret'),
-        ),
-      },
-      vault: mine,
-      store: store,
-    );
-    expect(n!.body, 'New message');
-  });
-
   test(
     'notifications off: nothing shows, but it still counts as come',
     () async {
@@ -148,23 +120,64 @@ void main() {
     },
   );
 
-  test('hidden: "August · New message", whoever and whatever', () async {
+  test(
+    'content hidden: "August · New message", whoever and whatever',
+    () async {
+      store.settings = store.settings.copyWith(hideContent: true);
+      for (final body in [
+        const TextBody('the secret'),
+        const MomentBody(VMoment.kiss),
+        const PhotoBody([Media(id: 'p', art: 0)], caption: 'us'),
+        const VoiceBody(length: Duration(seconds: 4), wave: []),
+      ]) {
+        final n = await Push.describe(
+          {'kind': 'msg', 'body': await seal(body)},
+          vault: mine,
+          store: store,
+        );
+        expect(n!.title, 'August');
+        expect(n.body, 'New message');
+        // Not on the moments' louder channel either.
+        expect(n.moment, isFalse);
+      }
+    },
+  );
+
+  test('content hidden: a call still says who', () async {
     store.settings = store.settings.copyWith(hideContent: true);
-    for (final body in [
-      const TextBody('the secret'),
-      const MomentBody(VMoment.kiss),
-      const PhotoBody([Media(id: 'p', art: 0)], caption: 'us'),
-    ]) {
-      final n = await Push.describe(
-        {'kind': 'msg', 'body': await seal(body)},
-        vault: mine,
-        store: store,
-      );
-      expect(n!.title, 'August');
-      expect(n.body, 'New message');
-      // Not on the moments' louder channel either.
-      expect(n.moment, isFalse);
-    }
+    final n = await Push.describe(
+      {
+        'kind': 'msg',
+        'body': await seal(
+          const CallBody(video: true, outcome: CallOutcome.ringing),
+        ),
+      },
+      vault: mine,
+      store: store,
+    );
+    expect(n!.title, 'Shruti');
+    expect(n.body, 'Video call');
+  });
+
+  test('calls hidden: no notification for one, the rest as ever', () async {
+    store.settings = store.settings.copyWith(hideCalls: true);
+    final call = await Push.describe(
+      {
+        'kind': 'msg',
+        'body': await seal(
+          const CallBody(video: false, outcome: CallOutcome.ringing),
+        ),
+      },
+      vault: mine,
+      store: store,
+    );
+    expect(call, isNull);
+    final text = await Push.describe(
+      {'kind': 'msg', 'body': await seal(const TextBody('hi'))},
+      vault: mine,
+      store: store,
+    );
+    expect(text!.body, 'hi');
   });
 
   test('a message says which one came, for its "delivered"', () async {

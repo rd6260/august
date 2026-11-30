@@ -89,10 +89,14 @@ class NativePush : BroadcastReceiver() {
         if (env.optString("type") == "call") return call(context, intent, profile, env)
         if (env.optString("type") != "msg") return
         val body = env.optJSONObject("body") ?: return
+        val isCall = body.optString("t") == "call"
+        // "Hide calls": nor a call's row.
+        if (isCall && profile.hideCalls) return
+        val hide = profile.hide && !isCall
         val notice = describe(body, profile)?.let {
-            // Hidden: who, what and what kind left out (a moment too: its
-            // louder channel would give it away).
-            if (profile.hide) Notice("New message", moment = false, color = ACCENT) else it
+            // Content hidden: who, what and what kind left out (a poke too:
+            // its louder channel would give it away). Not a call's.
+            if (hide) Notice("New message", moment = false, color = ACCENT) else it
         } ?: return
         val stack = Shown.remember(
             context,
@@ -101,7 +105,7 @@ class NativePush : BroadcastReceiver() {
             moment = notice.moment,
             msg = env.optString("id").takeIf { it.isNotEmpty() },
         ) ?: return
-        show(context, profile, notice, stack)
+        show(context, profile, notice, stack, hide)
     }
 
     /// A call's set-up: its ring (or offer, if that fits in the push) rings
@@ -113,6 +117,8 @@ class NativePush : BroadcastReceiver() {
             stopRinging(context)
             return
         }
+        // "Hide calls": August rings only when it's open.
+        if (p.hideCalls) return
         // A push can come hours late (the phone was off): an offer older
         // than the ring has rung out on their side.
         val sent = when (val t = intent.extras?.get("google.sent_time")) {
@@ -172,14 +178,13 @@ class NativePush : BroadcastReceiver() {
             @Suppress("DEPRECATION")
             Notification.Builder(context).setPriority(Notification.PRIORITY_MAX)
         }
-        // Hidden: not who, nor what kind.
-        val avatar = if (p.hide) null else p.avatar?.let { decode(it) }
-        val name = if (p.hide) "August" else p.name
+        val avatar = p.avatar?.let { decode(it) }
+        val name = p.name
         builder
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(ACCENT)
             .setContentTitle(name)
-            .setContentText(if (p.hide) "Incoming call" else if (video) "Video call" else "Voice call")
+            .setContentText(if (video) "Video call" else "Voice call")
             .setCategory(Notification.CATEGORY_CALL)
             .setOngoing(true)
             .setAutoCancel(false)
@@ -199,7 +204,7 @@ class NativePush : BroadcastReceiver() {
                 .build()
             builder.setStyle(
                 Notification.CallStyle.forIncomingCall(caller, decline, accept)
-                    .setIsVideo(video && !p.hide),
+                    .setIsVideo(video),
             )
         } else {
             builder
@@ -224,7 +229,7 @@ class NativePush : BroadcastReceiver() {
     private fun describe(body: JSONObject, p: PushProfile.Profile): Notice? =
         when (body.optString("t")) {
             "text", "photo", "video", "round", "voice", "music", "meme", "sticker", "system" -> Notice(
-                if (p.preview) said(body, p.name) else "New message",
+                said(body, p.name),
                 moment = false,
                 color = ACCENT,
             )
@@ -251,8 +256,7 @@ class NativePush : BroadcastReceiver() {
             else -> Notice("New message", moment = false, color = ACCENT)
         }
 
-    /// As Push.said (push.dart): what a message is, with "Show message
-    /// text" on. Kept the same.
+    /// As Push.said (push.dart): what a message is. Kept the same.
     private fun said(body: JSONObject, name: String): String {
         fun time(ms: Long): String {
             if (ms <= 0) return ""
@@ -296,12 +300,13 @@ class NativePush : BroadcastReceiver() {
         p: PushProfile.Profile,
         n: Notice,
         stack: List<Shown.Line>,
+        hide: Boolean,
     ) {
         val manager = context.getSystemService(NotificationManager::class.java)
         val channel = if (n.moment) "moments" else "messages"
         ensureChannel(manager, channel)
-        val avatar = if (p.hide) null else p.avatar?.let { decode(it) }
-        val title = if (p.hide) "August" else p.name
+        val avatar = if (hide) null else p.avatar?.let { decode(it) }
+        val title = if (hide) "August" else p.name
         val open = PendingIntent.getActivity(
             context,
             0,
@@ -326,7 +331,7 @@ class NativePush : BroadcastReceiver() {
             .setAutoCancel(true)
             .setContentIntent(open)
         if (avatar != null) builder.setLargeIcon(avatar)
-        if (n.moment || p.hide) {
+        if (n.moment || hide) {
             builder.setStyle(Notification.BigTextStyle().bigText(n.text))
             if (!n.moment) replyAndRead(context, builder)
         } else {
@@ -421,19 +426,20 @@ class NativePush : BroadcastReceiver() {
 }
 
 /// What NativePush needs, left by the app (native_push.dart) whenever it
-/// changes: the sealed channel's key, their name and picture, "Show message
-/// text", and each moment's line and colour. Encrypted with a key that
+/// changes: the sealed channel's key, their name and picture, the
+/// notification settings, and each moment's line and colour. Encrypted with a key that
 /// stays in the Android Keystore.
 object PushProfile {
     class Profile(
         val key: ByteArray,
         val name: String,
-        val preview: Boolean,
         val avatar: String?,
         val moments: JSONObject,
-        /// Notifications on at all; and hidden ("August · New message").
+        /// Notifications on at all; content hidden ("August · New
+        /// message", not a call's); calls not rung.
         val notify: Boolean,
         val hide: Boolean,
+        val hideCalls: Boolean,
     )
 
     private const val PREFS = "august_push"
@@ -480,11 +486,11 @@ object PushProfile {
     private fun parse(j: JSONObject) = Profile(
         key = Base64.decode(j.getString("key"), Base64.DEFAULT),
         name = j.optString("name", "Your person"),
-        preview = j.optBoolean("preview", true),
         avatar = j.optString("avatar").takeIf { it.isNotEmpty() && it != "null" },
         moments = j.optJSONObject("moments") ?: JSONObject(),
         notify = j.optBoolean("notify", true),
         hide = j.optBoolean("hide", false),
+        hideCalls = j.optBoolean("hideCalls", false),
     )
 }
 

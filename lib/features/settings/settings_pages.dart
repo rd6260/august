@@ -511,11 +511,14 @@ class NotificationsPage extends ConsumerWidget {
           child: IgnorePointer(
             ignoring: !settings.notifications,
             child: VListGroup(
-              label: 'Messages',
+              label: 'Visibility',
               children: [
                 VListRow(
-                  title: 'Hide name and message',
-                  subtitle: 'Only "August · New message", whatever comes',
+                  title: 'Hide content',
+                  subtitle: settings.hideContent
+                      ? 'Only "New message", whatever comes: no name, text '
+                            'or kind. Calls still say who'
+                      : "$partner's name and what came",
                   trailing: VSwitch(
                     value: settings.hideContent,
                     onChanged: (v) => ref
@@ -523,21 +526,16 @@ class NotificationsPage extends ConsumerWidget {
                         .update((s) => s.copyWith(hideContent: v)),
                   ),
                 ),
-                // Hidden says nothing of the text either.
-                Opacity(
-                  opacity: settings.hideContent ? 0.4 : 1,
-                  child: IgnorePointer(
-                    ignoring: settings.hideContent,
-                    child: VListRow(
-                      title: 'Show message text',
-                      subtitle: 'Off shows "New message from $partner"',
-                      trailing: VSwitch(
-                        value: settings.showPreview && !settings.hideContent,
-                        onChanged: (v) => ref
-                            .read(settingsProvider.notifier)
-                            .update((s) => s.copyWith(showPreview: v)),
-                      ),
-                    ),
+                VListRow(
+                  title: 'Hide calls',
+                  subtitle: settings.hideCalls
+                      ? 'Calls ring only while August is open'
+                      : 'Calls ring even when August is closed',
+                  trailing: VSwitch(
+                    value: settings.hideCalls,
+                    onChanged: (v) => ref
+                        .read(settingsProvider.notifier)
+                        .update((s) => s.copyWith(hideCalls: v)),
                   ),
                 ),
               ],

@@ -44,11 +44,11 @@ abstract final class NativePush {
     if (!Platform.isAndroid) return;
     final p = b.store.partner;
     final settings = b.store.settings;
-    final preview = settings.showPreview;
     final photo = b.store.partnerPhoto;
     final said =
-        '${p?.pubkey}|${p?.name}|$photo|$preview|'
-        '${settings.notifications}|${settings.hideContent}';
+        '${p?.pubkey}|${p?.name}|$photo|'
+        '${settings.notifications}|${settings.hideContent}|'
+        '${settings.hideCalls}';
     if (said == _sent) return;
     _sent = said;
     try {
@@ -61,10 +61,11 @@ abstract final class NativePush {
       await _channel.invokeMethod<void>('profile', {
         'key': base64Encode(await channel.keyBytes()),
         'name': name,
-        'preview': preview,
-        // Notifications off: none; hidden: "August · New message" only.
+        // Notifications off: none; content hidden: "August · New
+        // message" only (not a call); calls hidden: no ring.
         'notify': settings.notifications,
         'hide': settings.hideContent,
+        'hideCalls': settings.hideCalls,
         'avatar': await Push.avatarFor(name, photo, b.dir),
         'moments': {
           for (final m in VMoment.values)

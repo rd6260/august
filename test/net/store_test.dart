@@ -90,13 +90,13 @@ void main() {
     s
       ..myName = 'Rohan'
       ..partner = const Member(id: 'x', name: 'Shruti', pubkey: 'k')
-      ..settings = s.settings.copyWith(showPreview: false)
+      ..settings = s.settings.copyWith(hideContent: true)
       ..unseen = const ['a', 'b'];
     await s.flush();
     final again = await open();
     expect(again.myName, 'Rohan');
     expect(again.partner?.name, 'Shruti');
-    expect(again.settings.showPreview, isFalse);
+    expect(again.settings.hideContent, isTrue);
     expect(again.unseen, ['a', 'b']);
   });
 
@@ -127,7 +127,7 @@ void main() {
           'me': 'Rohan',
           'partner': {'id': 'x', 'name': 'Shruti', 'pubkey': 'k'},
           'since': '2026-01-01T00:00:00.000',
-          'settings': {'showPreview': false},
+          'settings': {'hideInRecents': true},
           'unseen': ['m2'],
           'messages': [
             stored(text('m1', 'first')),
@@ -155,10 +155,10 @@ void main() {
     });
 
     test('older files still get their settings fixed on the way', () async {
-      legacy(v: 2);
+      legacy(v: 1);
       final s = await open();
-      // Before v3, previews were hidden by default; shown now.
-      expect(s.settings.showPreview, isTrue);
+      // Before v2, hiding in recents was on by default; off now.
+      expect(s.settings.hideInRecents, isFalse);
     });
   });
 }
