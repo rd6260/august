@@ -310,8 +310,15 @@ class AudioOut {
 /// The call going on now (or ringing), wherever you are in the app: it
 /// fills the screen, or shrinks to an island while you do other things.
 class CallSession {
-  CallSession({required this.id, required this.video, required this.incoming})
-    : done = Completer<CallBody?>();
+  CallSession({
+    required this.id,
+    required this.video,
+    required this.incoming,
+    this.accepted = false,
+  }) : done = Completer<CallBody?>();
+
+  /// Ringing in, accepted on the notification already.
+  final bool accepted;
 
   /// The call's id, and its row's in the chat.
   final String id;
@@ -335,9 +342,15 @@ class CallSessions extends Notifier<CallSession?> {
     required String id,
     required bool video,
     required bool incoming,
+    bool accepted = false,
   }) {
     if (state != null) return null;
-    return state = CallSession(id: id, video: video, incoming: incoming);
+    return state = CallSession(
+      id: id,
+      video: video,
+      incoming: incoming,
+      accepted: accepted,
+    );
   }
 
   /// It ended, with its row (null: nothing to write).

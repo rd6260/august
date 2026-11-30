@@ -73,6 +73,20 @@ abstract final class Push {
   static final callChoices = StreamController<String>.broadcast();
   static String? _choice;
 
+  /// Call [id] accepted on NativePush.kt's notification as it opened
+  /// August: the call screen opens straight on it, answering (the shell
+  /// takes it on its first frame).
+  static ({String id, bool video})? _accepted;
+
+  static void accepted(String id, {required bool video}) =>
+      _accepted = (id: id, video: video);
+
+  static ({String id, bool video})? takeAccepted() {
+    final a = _accepted;
+    _accepted = null;
+    return a;
+  }
+
   /// The choice made on the notification before the call screen was up
   /// (August opened by Accept), taken once.
   static String? takeCallChoice() {

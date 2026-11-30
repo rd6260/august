@@ -15,6 +15,7 @@ import '../core/widgets/v_ink.dart';
 import '../data/providers.dart';
 import '../data/models.dart';
 import '../features/calls/call_page.dart';
+import '../net/push.dart' show Push;
 import '../features/chat/reminder.dart';
 import '../features/common/overlay.dart';
 import '../features/onboarding/onboarding_pages.dart';
@@ -214,6 +215,17 @@ class _UpdateListenerState extends ConsumerState<_UpdateListener> {
     super.initState();
     _life; // listening from now
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Opened by Accept on the ringing notification: straight to the
+      // call, answering.
+      if (Push.takeAccepted() case final call?) {
+        answerCall(
+          context,
+          ref,
+          video: call.video,
+          callId: call.id,
+          accepted: true,
+        );
+      }
       final whatsNew = await ref.read(updaterProvider.notifier).start();
       if (whatsNew != null && mounted) {
         await showWhatsNew(context, whatsNew);

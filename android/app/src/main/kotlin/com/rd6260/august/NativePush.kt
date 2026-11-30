@@ -138,7 +138,9 @@ class NativePush : BroadcastReceiver() {
             context, 11,
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra(MainActivity.CALL_CHOICE, "accept"),
+                .putExtra(MainActivity.CALL_CHOICE, "accept")
+                .putExtra(MainActivity.CALL_ID, callId)
+                .putExtra(MainActivity.CALL_VIDEO, video),
             flags,
         )
         val decline = PendingIntent.getBroadcast(

@@ -25,7 +25,9 @@ import '../../platform/call_platform.dart';
 import '../../platform/data_home.dart';
 import '../moments/moment_flight.dart';
 
-enum CallStage { calling, incoming, connected }
+/// [answering]: Accept was tapped on the ringing notification, and it's
+/// connecting (no ringing stage first).
+enum CallStage { calling, incoming, answering, connected }
 
 /// Starts a call to the partner (K1). Its row is in the chat from now,
 /// and says how it went when it ends (K5).
@@ -35,18 +37,30 @@ Future<void> startCall(
   required bool video,
 }) => _run(context, ref, video: video, incoming: false);
 
-/// The partner is calling (K2).
+/// The partner is calling (K2). [accepted]: Accept on the ringing
+/// notification opened August for call [callId]: it answers straight away.
 Future<void> answerCall(
   BuildContext context,
   WidgetRef ref, {
   required bool video,
-}) => _run(context, ref, video: video, incoming: true);
+  String? callId,
+  bool accepted = false,
+}) => _run(
+  context,
+  ref,
+  video: video,
+  incoming: true,
+  callId: callId,
+  accepted: accepted,
+);
 
 Future<void> _run(
   BuildContext context,
   WidgetRef ref, {
   required bool video,
   required bool incoming,
+  String? callId,
+  bool accepted = false,
 }) async {
   // Read through the app's container: the page that started the call may
   // be gone by the time it ends.
@@ -54,11 +68,12 @@ Future<void> _run(
   // Ringing in on Neon, the call (and its row) has the caller's id, so
   // the row they send at the end lands on this one.
   final id =
+      callId ??
       (incoming ? c.read(callLinkProvider)?.callId : null) ??
       'call${DateTime.now().microsecondsSinceEpoch}';
   final session = c
       .read(callSessionProvider.notifier)
-      .start(id: id, video: video, incoming: incoming);
+      .start(id: id, video: video, incoming: incoming, accepted: accepted);
   if (session == null) {
     // One at a time: back to the call that's on.
     c.read(callMinimizedProvider.notifier).set(false);
@@ -89,6 +104,7 @@ class CallPage extends ConsumerStatefulWidget {
     super.key,
     required this.video,
     this.incoming = false,
+    this.accepted = false,
     this.callId,
     this.answersAfter = const Duration(seconds: 3),
     this.onClose,
@@ -97,6 +113,10 @@ class CallPage extends ConsumerStatefulWidget {
 
   final bool video;
   final bool incoming;
+
+  /// Ringing in, and already accepted on the notification: it answers at
+  /// once, with no ringing stage.
+  final bool accepted;
 
   /// The call's id, and its row's in the chat (hosted: CallHost). Null:
   /// no row to keep going.
@@ -119,7 +139,7 @@ class CallPage extends ConsumerStatefulWidget {
 class _CallPageState extends ConsumerState<CallPage>
     with SingleTickerProviderStateMixin {
   late CallStage _stage = widget.incoming
-      ? CallStage.incoming
+      ? (widget.accepted ? CallStage.answering : CallStage.incoming)
       : CallStage.calling;
   late bool _video = widget.video;
   bool _muted = false;
@@ -427,18 +447,25 @@ class _CallPageState extends ConsumerState<CallPage>
           // None.
         }
       }());
-      _notifiedChoice = Push.callChoices.stream.listen(_chosen);
-      // August opened by the notification's Accept (or Decline).
-      final early = Push.takeCallChoice();
-      if (early != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _chosen(early));
-      }
-      // Unanswered, it rings out as theirs does.
-      _ringsOut = Timer(const Duration(seconds: 45), () {
-        if (mounted && _stage == CallStage.incoming) {
-          _close(CallBody(video: _video, outcome: CallOutcome.missed));
+      if (widget.accepted) {
+        // Answered on the notification: picks up now.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _accept();
+        });
+      } else {
+        _notifiedChoice = Push.callChoices.stream.listen(_chosen);
+        // August opened by the notification's Accept (or Decline).
+        final early = Push.takeCallChoice();
+        if (early != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => _chosen(early));
         }
-      });
+        // Unanswered, it rings out as theirs does.
+        _ringsOut = Timer(const Duration(seconds: 45), () {
+          if (mounted && _stage == CallStage.incoming) {
+            _close(CallBody(video: _video, outcome: CallOutcome.missed));
+          }
+        });
+      }
     } else {
       unawaited(CallPlatform.started(name: name, video: widget.video));
     }
@@ -770,6 +797,7 @@ class _CallPageState extends ConsumerState<CallPage>
               switch (_stage) {
                 CallStage.calling => _calling(partner),
                 CallStage.incoming => _incoming(partner),
+                CallStage.answering => _answering(partner),
                 CallStage.connected => _voice(partner),
               },
               const Spacer(),
@@ -827,7 +855,7 @@ class _CallPageState extends ConsumerState<CallPage>
                           ),
                         ],
                       ),
-                      CallStage.connected => _grid(),
+                      CallStage.answering || CallStage.connected => _grid(),
                     },
                   ),
                 ),
@@ -906,6 +934,31 @@ class _CallPageState extends ConsumerState<CallPage>
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         onTap: () =>
             _close(CallBody(video: _video, outcome: CallOutcome.missed)),
+      ),
+    ],
+  );
+
+  /// Answered on the notification, connecting: the call as it will be,
+  /// with "Connecting…" where the time goes.
+  Widget _answering(Person p) => Column(
+    children: [
+      const SizedBox(height: 10),
+      Avatar(p, size: 110),
+      const SizedBox(height: 16),
+      Text(p.name, style: VText.doto(36, weight: 900, height: 1)),
+      const SizedBox(height: 18),
+      SizedBox(
+        height: 52,
+        child: Center(child: Text('Connecting…', style: _quiet(17))),
+      ),
+      const SizedBox(height: 10),
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const VIconView(VIcon.lock, size: 15),
+          const SizedBox(width: 6),
+          Text('Direct, phone to phone · encrypted', style: _quiet(13)),
+        ],
       ),
     ],
   );

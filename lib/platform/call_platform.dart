@@ -38,7 +38,12 @@ abstract final class CallPlatform {
   static Future<void> launchedFrom() async {
     _listen();
     try {
-      Push.choose(await _channel.invokeMethod<String>('takeChoice'));
+      final c = await _channel.invokeMethod<Object?>('takeChoice');
+      if (c case {'choice': 'accept', 'id': final String id}) {
+        Push.accepted(id, video: c['video'] == true);
+      } else if (c case {'choice': final String choice}) {
+        Push.choose(choice);
+      }
     } on Object {
       // Not opened by a call.
     }

@@ -40,13 +40,16 @@ class MainActivity : FlutterActivity() {
         /// Accept or Decline on NativePush's ringing notification, as an
         /// extra on the intent that opens August.
         const val CALL_CHOICE = "august.callChoice"
+        const val CALL_ID = "august.callId"
+        const val CALL_VIDEO = "august.callVideo"
 
         /// The call channel of the engine running now, if any.
         private var callChannel: MethodChannel? = null
 
-        /// Accept that opened August before Dart was listening: Dart takes
-        /// it as it starts (CallPlatform.launchedFrom).
-        private var pendingChoice: String? = null
+        /// Accept that opened August before Dart was listening, with its
+        /// call: Dart takes it as it starts (CallPlatform.launchedFrom) and
+        /// opens the call answering.
+        private var pendingChoice: Map<String, Any?>? = null
 
         /// Tells the running app [choice] ("accept" or "decline") for the
         /// call ringing; false when August isn't running.
@@ -85,9 +88,13 @@ class MainActivity : FlutterActivity() {
     /// else Dart takes it as it starts). Once per tap.
     private fun callChoice(intent: android.content.Intent, running: Boolean) {
         val choice = intent.getStringExtra(CALL_CHOICE) ?: return
+        val callId = intent.getStringExtra(CALL_ID)
+        val video = intent.getBooleanExtra(CALL_VIDEO, false)
         intent.removeExtra(CALL_CHOICE)
         NativePush.stopRinging(this)
-        if (!(running && tellCall(choice))) pendingChoice = choice
+        if (!(running && tellCall(choice))) {
+            pendingChoice = mapOf("choice" to choice, "id" to callId, "video" to video)
+        }
     }
 
     override fun onResume() {

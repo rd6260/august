@@ -9,6 +9,7 @@ import 'package:august/data/models.dart';
 import 'package:august/data/providers.dart';
 import 'package:august/features/calls/call_page.dart';
 import 'package:august/mock/mock_repositories.dart';
+import 'package:august/net/push.dart';
 
 /// Calls end to end on the mock: you call and Shruti answers; she calls
 /// back when asked.
@@ -230,6 +231,26 @@ void main() {
       await close(t);
     },
   );
+
+  testWidgets('opened by Accept: straight to the call, answering', (t) async {
+    Push.accepted('c1', video: false);
+    final link = _Link();
+    final c = await open(t, link: link);
+    await frames(t);
+    // No ringing stage, no Accept to tap: it's connecting.
+    expect(find.text('is calling you'), findsNothing);
+    expect(find.text('Connecting…'), findsOneWidget);
+    expect(link.answered, 1);
+    expect(c.read(callSessionProvider)?.id, 'c1');
+    link.say(const CallUpdate(CallPhase.connected));
+    await frames(t);
+    expect(find.text('Direct, phone to phone · encrypted'), findsOneWidget);
+    expect(link.answered, 1);
+    link.say(const CallUpdate(CallPhase.ended, CallEnd.hungUp));
+    await frames(t);
+    expect(t.takeException(), isNull);
+    await close(t);
+  });
 }
 
 /// A call on Neon, without the network: it does what it's told to say.
@@ -244,8 +265,9 @@ class _Link implements CallLink {
   @override
   Future<void> dial({required bool video, required String id}) async =>
       say(const CallUpdate(CallPhase.ringing));
+  var answered = 0;
   @override
-  Future<void> answer() async {}
+  Future<void> answer() async => answered++;
   @override
   Future<void> hangUp() async =>
       say(const CallUpdate(CallPhase.ended, CallEnd.hungUp));

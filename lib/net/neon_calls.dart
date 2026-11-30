@@ -199,6 +199,20 @@ class NeonCalls implements CallLink {
 
   @override
   Future<void> answer() async {
+    // Accepted on the notification as August opened: the offer may still
+    // be on its way (the push only rang; the inbox brings the offer).
+    if (_ringing == null) {
+      _say(const CallUpdate(CallPhase.connecting));
+      try {
+        await b.callSignals.stream
+            .firstWhere((e) => e.op == 'offer')
+            .timeout(const Duration(seconds: 20));
+        // _on keeps it as _ringing, first in line.
+        await Future<void>.delayed(Duration.zero);
+      } on Object {
+        // Never came.
+      }
+    }
     final offer = _ringing;
     if (offer == null) return _close(CallEnd.failed);
     _ringing = null;

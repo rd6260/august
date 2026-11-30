@@ -57,6 +57,7 @@ class _CallHostState extends ConsumerState<CallHost> {
     return CallPage(
       key: ObjectKey(session),
       callId: session.id,
+      accepted: session.accepted,
       video: session.video,
       incoming: session.incoming,
       minimized: minimized,
