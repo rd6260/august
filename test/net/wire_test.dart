@@ -62,6 +62,20 @@ void main() {
     );
   });
 
+  test('turned text keeps its turn; a pen stroke sends none', () {
+    const text = Stroke(
+      tool: PenTool.text,
+      argb: 0xFF000000,
+      points: [Offset(10, 20)],
+      text: 'hi',
+      angle: 0.5,
+    );
+    expect(Wire.toStroke(Wire.stroke(text)).angle, 0.5);
+    const pen = Stroke(tool: PenTool.brush, argb: 0, points: [Offset.zero]);
+    expect(Wire.stroke(pen).containsKey('a'), isFalse);
+    expect(Wire.toStroke(Wire.stroke(pen)).angle, 0);
+  });
+
   test('receipts, typing and reactions', () {
     Envelope trip(Envelope e) => Envelope.fromJson(
       jsonDecode(jsonEncode(e.toJson())) as Map<String, Object?>,

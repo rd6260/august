@@ -473,6 +473,7 @@ abstract final class Wire {
     'size': s.size,
     'opacity': s.opacity,
     'text': ?s.text,
+    if (s.angle != 0) 'a': s.angle,
     'p': [
       for (final p in s.points) ...[
         (p.dx * 10000).round(),
@@ -493,6 +494,7 @@ abstract final class Wire {
       ],
       by: 'partner',
       text: j['text'] as String?,
+      angle: (j['a'] as num?)?.toDouble() ?? 0,
     );
   }
 

@@ -232,6 +232,7 @@ class Stroke {
     this.opacity = 1,
     this.by = 'me',
     this.text,
+    this.angle = 0,
   });
 
   final PenTool tool;
@@ -249,6 +250,10 @@ class Stroke {
   /// for every other tool.
   final String? text;
 
+  /// Text turned (radians) about its top-left: a lasso selection turned
+  /// with two fingers. A pen's points carry their own turn.
+  final double angle;
+
   bool get isText => tool == PenTool.text && (text?.isNotEmpty ?? false);
 
   /// The same stroke with some of it changed (moved, recoloured, scaled),
@@ -258,6 +263,7 @@ class Stroke {
     int? argb,
     double? size,
     String? by,
+    double? angle,
   }) => Stroke(
     tool: tool,
     argb: argb ?? this.argb,
@@ -266,6 +272,7 @@ class Stroke {
     opacity: opacity,
     by: by ?? this.by,
     text: text,
+    angle: angle ?? this.angle,
   );
 }
 

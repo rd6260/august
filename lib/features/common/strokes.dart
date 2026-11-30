@@ -110,9 +110,27 @@ Rect? strokeBounds(Stroke st) {
   if (st.points.isEmpty) return null;
   if (st.isText) {
     final t = textOf(st);
-    final r = st.points.first & t.size;
+    final a = st.points.first;
+    final r = a & t.size;
     t.dispose();
-    return r;
+    if (st.angle == 0) return r;
+    // Turned about its top-left: the box around the turned corners.
+    final c = math.cos(st.angle), s = math.sin(st.angle);
+    Offset turn(Offset p) {
+      final v = p - a;
+      return a + Offset(v.dx * c - v.dy * s, v.dx * s + v.dy * c);
+    }
+
+    final corners = [
+      for (final p in [r.topLeft, r.topRight, r.bottomLeft, r.bottomRight])
+        turn(p),
+    ];
+    return Rect.fromLTRB(
+      corners.map((p) => p.dx).reduce(math.min),
+      corners.map((p) => p.dy).reduce(math.min),
+      corners.map((p) => p.dx).reduce(math.max),
+      corners.map((p) => p.dy).reduce(math.max),
+    );
   }
   Rect? r;
   for (final p in st.points) {
@@ -128,7 +146,16 @@ void paintStroke(Canvas canvas, Stroke st) {
   if (st.tool == PenTool.text) {
     if (!st.isText) return;
     final t = textOf(st);
-    t.paint(canvas, st.points.first);
+    if (st.angle == 0) {
+      t.paint(canvas, st.points.first);
+    } else {
+      canvas
+        ..save()
+        ..translate(st.points.first.dx, st.points.first.dy)
+        ..rotate(st.angle);
+      t.paint(canvas, Offset.zero);
+      canvas.restore();
+    }
     t.dispose();
     return;
   }

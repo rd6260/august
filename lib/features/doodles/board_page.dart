@@ -109,9 +109,46 @@ class _BoardPageState extends ConsumerState<BoardPage> {
   List<Offset>? _live;
   int _tick = 0;
 
-  /// Lasso: the strokes picked, and how far they've been dragged.
+  /// Lasso: the strokes picked, and while they're held, how they've been
+  /// moved, pinched ([_zoom]) and turned ([_turn], radians) about their
+  /// middle as they were taken hold of ([_pivot], board space).
   Set<int> _picked = {};
   Offset _drag = Offset.zero;
+  double _zoom = 1;
+  double _turn = 0;
+  Offset _pivot = Offset.zero;
+
+  /// The selection is held (one finger on it, or two anywhere).
+  bool _holding = false;
+
+  /// Two fingers with nothing to hold: no stroke, no dot, till they lift.
+  bool _ignoring = false;
+
+  /// Fingers down, and the pinch and turn as last seen, so each update adds
+  /// only what changed (they start over when a finger comes or goes).
+  int _fingers = 0;
+  double _lastScale = 1;
+  double _lastTurn = 0;
+
+  bool get _moved => _drag != Offset.zero || _zoom != 1 || _turn != 0;
+
+  /// [s] as the held selection has it: moved, pinched (its width or font
+  /// size too) and turned (text by its own angle).
+  Stroke _held(Stroke s) {
+    final c = math.cos(_turn), sn = math.sin(_turn);
+    Offset at(Offset p) {
+      final v = (p - _pivot) * _zoom;
+      return _pivot +
+          Offset(v.dx * c - v.dy * sn, v.dx * sn + v.dy * c) +
+          _drag;
+    }
+
+    return s.copyWith(
+      points: [for (final p in s.points) at(p)],
+      size: s.size * _zoom,
+      angle: s.isText ? s.angle + _turn : null,
+    );
+  }
 
   /// The text tool: where the board was tapped, for the words to go.
   Offset? _textAt;
@@ -181,27 +218,76 @@ class _BoardPageState extends ConsumerState<BoardPage> {
 
   // Drawing.
 
+  /// A finger (or two) comes down: the lasso's selection is taken hold of
+  /// (one finger on it, two anywhere), or the pen starts.
+  void _start(Offset p, int fingers, Size s) {
+    if (_tool == PenTool.lasso &&
+        _picked.isNotEmpty &&
+        (fingers >= 2 || _inPicked(_toBoard(p, s)))) {
+      _live = null;
+      _pivot = _pickedBounds()!.center;
+      _fingers = 0;
+      setState(() {
+        _holding = true;
+        _drag = Offset.zero;
+        _zoom = 1;
+        _turn = 0;
+      });
+      return;
+    }
+    // Fingers never land at once: the first starts alone and the second
+    // starts it all again. Two with nothing to hold do nothing.
+    if (fingers >= 2) {
+      setState(() {
+        _ignoring = true;
+        _live = null;
+      });
+      return;
+    }
+    _ignoring = false;
+    _down(p, s);
+  }
+
+  void _update(ScaleUpdateDetails d, Size s) {
+    if (_ignoring) return;
+    if (_holding) {
+      if (d.pointerCount != _fingers) {
+        _fingers = d.pointerCount;
+        _lastScale = d.scale;
+        _lastTurn = d.rotation;
+      }
+      setState(() {
+        _drag += d.focalPointDelta / _scale(s);
+        if (d.pointerCount >= 2) {
+          _zoom = (_zoom * d.scale / _lastScale).clamp(0.15, 10.0);
+          _turn += d.rotation - _lastTurn;
+          _lastScale = d.scale;
+          _lastTurn = d.rotation;
+        }
+      });
+      return;
+    }
+    // One finger draws; a second one resting on the page doesn't.
+    if (d.pointerCount > 1) return;
+    _move(d.localFocalPoint, s, d.focalPointDelta);
+  }
+
   void _down(Offset p, Size s) {
     final b = _toBoard(p, s);
     if (_tool == PenTool.text) {
       _textAt = b;
       return;
     }
-    if (_tool == PenTool.lasso && _picked.isNotEmpty && _inPicked(b)) {
-      _drag = Offset.zero;
-      _live = null;
-      return;
+    // A new lasso loop leaves the selection till it's drawn (a second
+    // finger may yet come down, to pinch it); a pen ends it.
+    if (_picked.isNotEmpty && _tool != PenTool.lasso) {
+      setState(() => _picked = {});
     }
-    if (_picked.isNotEmpty) setState(() => _picked = {});
     setState(() => _live = [b]);
   }
 
   void _move(Offset p, Size s, Offset delta) {
     if (_tool == PenTool.text) return;
-    if (_tool == PenTool.lasso && _picked.isNotEmpty && _live == null) {
-      setState(() => _drag += delta / _scale(s));
-      return;
-    }
     final live = _live;
     if (live == null) return;
     var b = _toBoard(p, s);
@@ -222,20 +308,37 @@ class _BoardPageState extends ConsumerState<BoardPage> {
       if (at != null) unawaited(_addText(at));
       return;
     }
-    if (_tool == PenTool.lasso && _picked.isNotEmpty && _live == null) {
-      if (_drag != Offset.zero) {
+    if (_ignoring) {
+      _ignoring = false;
+      return;
+    }
+    if (_holding) {
+      // Let go: moved, pinched and turned for good (one undo).
+      if (_moved) {
         _commit([
           for (final (i, st) in _strokes.indexed)
-            _picked.contains(i) ? _shift(st, _drag) : st,
+            _picked.contains(i) ? _held(st) : st,
         ]);
       }
-      setState(() => _drag = Offset.zero);
+      setState(() {
+        _holding = false;
+        _drag = Offset.zero;
+        _zoom = 1;
+        _turn = 0;
+      });
       return;
     }
     final live = _live;
     if (live == null) return;
     setState(() => _live = null);
     if (_tool == PenTool.lasso) {
+      // Cut short (a second finger came down to pinch): the selection
+      // stays as it was.
+      var length = 0.0;
+      for (var i = 1; i < live.length; i++) {
+        length += (live[i] - live[i - 1]).distance;
+      }
+      if (_picked.isNotEmpty && length < 40) return;
       _select(live);
       return;
     }
@@ -350,9 +453,8 @@ class _BoardPageState extends ConsumerState<BoardPage> {
   Rect? _pickedBounds() {
     Rect? r;
     for (final i in _picked) {
-      final b = strokeBounds(_strokes[i]);
-      if (b == null) continue;
-      final pr = b.shift(_drag);
+      final pr = strokeBounds(_moved ? _held(_strokes[i]) : _strokes[i]);
+      if (pr == null) continue;
       r = r == null ? pr : r.expandToInclude(pr);
     }
     return r;
@@ -380,7 +482,10 @@ class _BoardPageState extends ConsumerState<BoardPage> {
         ]);
         setState(() => _picked = {});
       case 'move':
-        showToast(context, 'Drag the selection to move it');
+        showToast(
+          context,
+          'Drag to move it; pinch and turn it with two fingers',
+        );
     }
   }
 
@@ -473,7 +578,7 @@ class _BoardPageState extends ConsumerState<BoardPage> {
     final live = _live;
     final shown = [
       for (final (i, s) in _strokes.indexed)
-        _picked.contains(i) && _drag != Offset.zero ? _shift(s, _drag) : s,
+        _picked.contains(i) && _moved ? _held(s) : s,
       if (live != null && _tool != PenTool.eraser && _tool != PenTool.lasso)
         Stroke(
           tool: _tool,
@@ -523,10 +628,12 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                       final bounds = _pickedBounds();
                       return GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onPanStart: (d) => _down(d.localPosition, size),
-                        onPanUpdate: (d) =>
-                            _move(d.localPosition, size, d.delta),
-                        onPanEnd: (_) => _up(),
+                        // One finger draws (or drags a selection); two
+                        // pinch and turn a selection.
+                        onScaleStart: (d) =>
+                            _start(d.localFocalPoint, d.pointerCount, size),
+                        onScaleUpdate: (d) => _update(d, size),
+                        onScaleEnd: (_) => _up(),
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
