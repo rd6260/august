@@ -7,6 +7,7 @@ import 'package:august/core/theme/v_colors.dart';
 import 'package:august/data/chat_theme.dart';
 import 'package:august/data/models.dart';
 import 'package:august/data/providers.dart';
+import 'package:august/data/repositories.dart';
 import 'package:august/features/chat/chat_page.dart';
 import 'package:august/features/moments/moment_flight.dart';
 import 'package:august/mock/mock_repositories.dart';
@@ -67,6 +68,22 @@ void main() {
     expect(last.delivery, Delivery.seen);
     expect(c.read(messagesProvider).last.fromMe, isFalse);
     expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('a late "delivered" leaves a seen message seen', (tester) async {
+    final c = await open(tester);
+    final repo = c.read(chatRepositoryProvider) as MockChatRepository;
+    final sent = c.read(messagesProvider.notifier).send(const TextBody('hi'));
+    repo.push(DeliveryUpdate(sent.id, Delivery.seen));
+    await settle(tester, 100);
+    // Said by their closed August's push, arriving after the opened one's.
+    repo.push(DeliveryUpdate(sent.id, Delivery.delivered));
+    await settle(tester, 100);
+    expect(
+      c.read(messagesProvider).firstWhere((m) => m.id == sent.id).delivery,
+      Delivery.seen,
+    );
     await close(tester);
   });
 

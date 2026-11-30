@@ -149,17 +149,21 @@ class _Check extends TaskHandler {
         } on Object {
           return; // offline: next time
         }
+        final arrived = <String>[];
         for (final m in mail) {
           if (!_told.add(m.id)) continue;
           final n = await Push.describe(
             {'kind': m.kind, 'body': m.body, 'at': m.at.toIso8601String()},
             vault: b.vault,
             store: store,
+            arrived: (message) => arrived.add(message.id),
           );
           if (n != null) {
             await Push.show(n, id: n.moment ? 2 : 1, key: m.id, store: store);
           }
         }
+        // They show as delivered on the other phone.
+        await tellDelivered(arrived, dir: b.dir, backend: b);
         // Doodle changes waiting: the home screen widget catches up (a
         // safety net for a wake push that didn't get through).
         if (mail.any((m) => m.kind == 'doodle')) {

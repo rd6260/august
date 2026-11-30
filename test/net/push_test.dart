@@ -66,6 +66,28 @@ void main() {
     expect(n.moment, isTrue);
   });
 
+  test('a message says which one came, for its "delivered"', () async {
+    final arrived = <String>[];
+    await Push.describe(
+      {'kind': 'msg', 'body': await seal(const TextBody('hi'))},
+      vault: mine,
+      store: store,
+      arrived: (m) => arrived.add(m.id),
+    );
+    expect(arrived, ['m']);
+    // Typing isn't a message: nothing to say delivered.
+    final typing = await fromShruti.sealJson(
+      const TypingEnvelope(true).toJson(),
+    );
+    await Push.describe(
+      {'kind': 'typing', 'body': typing},
+      vault: mine,
+      store: store,
+      arrived: (m) => arrived.add(m.id),
+    );
+    expect(arrived, ['m']);
+  });
+
   test('mail that is not a message stays quiet', () async {
     final doodle = await fromShruti.sealJson(
       const DoodleEnvelope(DoodleRenamed('d1', 'Our wall')).toJson(),

@@ -238,10 +238,13 @@ abstract final class Push {
   }
 
   /// What the notification says for a push; null shows nothing.
+  /// [arrived] is told of a message from them in it (its receipt is the
+  /// caller's to send).
   static Future<Notice?> describe(
     Map<String, dynamic> data, {
     required Vault vault,
     required LocalStore store,
+    void Function(Message message)? arrived,
   }) async {
     final partner = store.partner;
     if (partner == null) return null;
@@ -274,6 +277,7 @@ abstract final class Push {
     // too, but nothing a person needs a notification for.
     if (env != null && env is! MessageEnvelope) return null;
     if (env case MessageEnvelope(:final message)) {
+      arrived?.call(message);
       // A reminder from them: this phone rings for it too, when it's due,
       // even if August isn't opened before then.
       if (message.body case final ReminderBody r when !r.due) {
@@ -524,11 +528,13 @@ Future<void> _background(RemoteMessage message) async {
   }
   await Push.ready();
   final store = await LocalStore.open(dir);
+  final arrived = <String>[];
   try {
     final n = await Push.describe(
       message.data,
       vault: await DataHome.vault(),
       store: store,
+      arrived: (m) => arrived.add(m.id),
     );
     if (n != null) {
       await Push.show(
@@ -540,6 +546,31 @@ Future<void> _background(RemoteMessage message) async {
     }
   } finally {
     await store.close();
+  }
+  await tellDelivered(arrived, dir: dir);
+}
+
+/// Tells the partner their messages [ids] reached this phone, though
+/// August is closed: the push (or the background check) found them. The
+/// mail stays on the server for August to take when it opens, and say
+/// "seen" then.
+Future<void> tellDelivered(
+  List<String> ids, {
+  required Directory dir,
+  NeonBackend? backend,
+}) async {
+  if (ids.isEmpty) return;
+  final config = NeonConfig.fromEnvironment;
+  if (backend == null && config == null) return;
+  final b =
+      backend ??
+      await NeonBackend.open(config!, vault: await DataHome.vault(), dir: dir);
+  try {
+    await b.post(MailKind.receipt, ReceiptEnvelope(ids, Delivery.delivered));
+  } on Object {
+    // Offline: August says so when it opens.
+  } finally {
+    if (backend == null) await b.store.close();
   }
 }
 

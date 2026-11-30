@@ -604,7 +604,13 @@ class MessagesNotifier extends Notifier<List<Message>> {
       case DeliveryUpdate(:final id, :final delivery):
         state = [
           for (final m in state)
-            m.id == id ? m.copyWith(delivery: delivery) : m,
+            // Seen stays seen: "delivered" can come late (a closed
+            // August's push says so, then the opened one says seen).
+            m.id == id &&
+                    !(m.delivery == Delivery.seen &&
+                        delivery == Delivery.delivered)
+                ? m.copyWith(delivery: delivery)
+                : m,
         ];
       case TypingChanged(:final typing):
         ref.read(pairingProvider.notifier).typing(typing);
