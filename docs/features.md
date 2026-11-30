@@ -25,7 +25,7 @@ What August does, how each part behaves, and where it lives in the code. Every s
 
 1. **Welcome:** Start, or I have a code.
 2. **Your name:** your name, and an initial or a photo for your picture.
-3. **Staying in touch:** asks for notifications and to skip battery optimisation, so the background check runs on time.
+3. **Notifications:** asks for notifications, so messages, pokes and calls reach you with August closed. (The background check isn't asked for: it's off unless turned on in Settings.)
 4. **Pair:** one phone shows a six-character code and its QR, with Share and Copy, a "Waiting for your person" loader and a 10-minute countdown. The other phone types the code, scans the QR, or picks a photo of it.
 5. **Paired:** both names joined by a heart line, and the twelve-group **security code** to compare.
 
@@ -229,7 +229,7 @@ Opened from the settings button on Space.
 | Partner | Paired since, last seen (Online, a time, or Not shared), the security code, Their new phone (re-pair), messages waiting on the server, Unpair |
 | Chat | Enter sends, Autoplay GIFs, Download media |
 | Look | Solid panels (cards and composer solid instead of see-through) |
-| Notifications | Message previews, per-moment sounds, and the background check's status with Fix |
+| Notifications | Message previews, per-moment sounds, and the background check: off unless turned on here, with when it last ran |
 | Privacy | App lock, Change PIN, Decoy PIN, Lock after, Hide in recent apps |
 | Stickers | Your sticker library |
 | Storage | Space by kind (photos, videos, round, voice, doodles, wallpapers), clear per kind, and Clear cache (meme and song previews) |

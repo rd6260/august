@@ -38,7 +38,7 @@ import 'step_page.dart';
 abstract final class OnboardingRoutes {
   static const welcome = '/welcome';
   static const name = '/welcome/name';
-  static const background = '/welcome/background';
+  static const notifications = '/welcome/notifications';
   static const pair = '/welcome/pair';
   static const join = '/welcome/join';
   static const scan = '/welcome/scan';
@@ -259,7 +259,7 @@ class _NamePageState extends ConsumerState<NamePage> {
                   .catchError((_) {}),
             );
             context.push(
-              '${OnboardingRoutes.background}${widget.join ? '?join=1' : ''}',
+              '${OnboardingRoutes.notifications}${widget.join ? '?join=1' : ''}',
             );
           },
         ),
@@ -268,142 +268,79 @@ class _NamePageState extends ConsumerState<NamePage> {
   }
 }
 
-/// C4: why August runs in the background, and the two permissions.
-class BackgroundPage extends ConsumerStatefulWidget {
-  const BackgroundPage({super.key, this.join = false});
+/// C4: notifications, so your person's messages, pokes and calls reach you
+/// with August closed. (The background check isn't asked for here: it's
+/// off unless turned on in Settings › Notifications.)
+class NotificationsStepPage extends ConsumerStatefulWidget {
+  const NotificationsStepPage({super.key, this.join = false});
 
   final bool join;
 
   @override
-  ConsumerState<BackgroundPage> createState() => _BackgroundPageState();
+  ConsumerState<NotificationsStepPage> createState() =>
+      _NotificationsStepPageState();
 }
 
-class _BackgroundPageState extends ConsumerState<BackgroundPage> {
+class _NotificationsStepPageState extends ConsumerState<NotificationsStepPage> {
   // The mock shows notifications already allowed, as the canvas does.
-  late var _notifications = !ref.read(onNeonProvider);
-  var _battery = false;
+  late var _allowed = !ref.read(onNeonProvider);
 
   @override
   Widget build(BuildContext context) {
-    Widget granted(bool on, VoidCallback allow) => on
-        ? Semantics(
-            label: 'Granted',
-            child: Container(
-              width: 26,
-              height: 26,
-              decoration: BoxDecoration(
-                color: VInk.of(context),
-                shape: BoxShape.circle,
-              ),
-              child: Center(
-                child: VIconView(
-                  VIcon.check,
-                  size: 16,
-                  strokeWidth: 3,
-                  color: VInk.surfaceOf(context),
-                ),
-              ),
-            ),
-          )
-        : VPill('Allow', onTap: allow);
-    final all = _notifications && _battery;
+    void next() => context.push(
+      widget.join ? OnboardingRoutes.join : OnboardingRoutes.pair,
+    );
     return StepPage(
       back: 'Back',
       eyebrow: 'Step 2 of 3',
-      title: 'Staying in touch',
+      title: 'Notifications',
       body:
-          "August checks for new messages and pokes every 8 minutes, even when it's "
-          'closed. Android asks for a small, quiet notification while it does.',
+          'So you know the moment your person writes, pokes or calls, even '
+          'when August is closed.',
       step: 1,
       content: [
         const SizedBox(height: 18),
-        VGlass(
-          radius: 20,
-          tint: VPalette.of(context).glassCard,
-          blur: 16,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(
-              children: [
-                SizedBox.square(
-                  dimension: 36,
-                  child: VOutlined(
-                    radius: 10,
-                    child: Center(
-                      child: Text('M', style: VText.doto(16, weight: 900)),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('August', style: VText.inter(14, weight: 500)),
-                      Text('Keeping in touch · quiet', style: VText.secondary),
-                    ],
-                  ),
-                ),
-                Text('now', style: VText.secondary),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text(
-            'This is the notification. It makes no sound and you can hide it from '
-            "Android's notification settings.",
-            style: VText.secondary,
-          ),
-        ),
-        const SizedBox(height: 14),
         VListSection(
           children: [
             VListRow(
               title: 'Notifications',
-              subtitle: 'For pokes and messages',
-              trailing: granted(_notifications, () async {
-                final ok = await ref.read(askNotificationsProvider)();
-                if (mounted) setState(() => _notifications = ok);
-              }),
-            ),
-            VListRow(
-              title: 'Run in the background',
-              subtitle: "Battery: don't optimise August",
-              trailing: granted(_battery, () async {
-                unawaited(HapticFeedback.selectionClick());
-                final ok = await ref.read(keepCheckingProvider)();
-                if (mounted) setState(() => _battery = ok);
-              }),
+              subtitle: 'Messages, pokes and calls',
+              trailing: _allowed
+                  ? Semantics(
+                      label: 'Granted',
+                      child: Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          color: VInk.of(context),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Center(
+                          child: VIconView(
+                            VIcon.check,
+                            size: 16,
+                            strokeWidth: 3,
+                            color: VInk.surfaceOf(context),
+                          ),
+                        ),
+                      ),
+                    )
+                  : VPill(
+                      'Allow',
+                      onTap: () async {
+                        final ok = await ref.read(askNotificationsProvider)();
+                        if (mounted) setState(() => _allowed = ok);
+                      },
+                    ),
             ),
           ],
         ),
-        const SizedBox(height: 8),
-        Padding(
-          padding: const EdgeInsets.only(left: 4),
-          child: Text(
-            '${(_notifications ? 1 : 0) + (_battery ? 1 : 0)} of 2 allowed',
-            style: VText.secondary,
-          ),
-        ),
       ],
       bottom: [
-        if (all)
-          VButton.primary(
-            'Continue',
-            onPressed: () => context.push(
-              widget.join ? OnboardingRoutes.join : OnboardingRoutes.pair,
-            ),
-          )
+        if (_allowed)
+          VButton.primary('Continue', onPressed: next)
         else
-          VButton.ghost(
-            'Continue',
-            onPressed: () => context.push(
-              widget.join ? OnboardingRoutes.join : OnboardingRoutes.pair,
-            ),
-          ),
+          VButton.ghost('Continue', onPressed: next),
       ],
     );
   }

@@ -58,10 +58,12 @@ GoRouter buildRouter({
           ),
         ),
         GoRoute(
-          path: 'background',
+          path: 'notifications',
           pageBuilder: (context, state) => fadePage(
             state,
-            BackgroundPage(join: state.uri.queryParameters['join'] == '1'),
+            NotificationsStepPage(
+              join: state.uri.queryParameters['join'] == '1',
+            ),
           ),
         ),
         GoRoute(

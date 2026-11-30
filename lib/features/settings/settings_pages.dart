@@ -445,7 +445,8 @@ class StoragePage extends ConsumerWidget {
   }
 }
 
-/// C39: message previews, each moment's sound, and the background check.
+/// C39: message previews, each moment's sound, and the background check
+/// (off unless turned on here).
 class NotificationsPage extends ConsumerWidget {
   const NotificationsPage({super.key});
 
@@ -533,58 +534,37 @@ class NotificationsPage extends ConsumerWidget {
           label: 'Background check',
           children: [
             VListRow(
-              leading: Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  color: VPalette.of(context).ink,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              title: 'Running',
-              subtitle: SettingsPage.checkLine(
-                neon: ref.watch(onNeonProvider),
-                last: ref.watch(backgroundCheckProvider).value,
+              title: 'Check while August is closed',
+              subtitle: settings.backgroundCheck
+                  ? SettingsPage.checkLine(
+                      neon: ref.watch(onNeonProvider),
+                      last: ref.watch(backgroundCheckProvider).value,
+                    )
+                  : 'Off',
+              trailing: VSwitch(
+                value: settings.backgroundCheck,
+                onChanged: (on) async {
+                  ref
+                      .read(settingsProvider.notifier)
+                      .update((s) => s.copyWith(backgroundCheck: on));
+                  final ok = await ref.read(keepCheckingProvider)(on);
+                  ref.invalidate(backgroundCheckProvider);
+                  if (on && !ok && context.mounted) {
+                    showToast(context, 'Battery optimisation may hold it back');
+                  }
+                },
               ),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              child: Row(
-                children: [
-                  const VIconView(VIcon.warning, size: 18),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('If Android stops it', style: VText.rowTitle),
-                        Text(
-                          'Pokes would wait until you open August',
-                          style: VText.secondary.copyWith(
-                            color: VInk.of(context).withValues(alpha: 0.62),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  VPill(
-                    'Fix',
-                    fill: VFill.filled,
-                    onTap: () async {
-                      unawaited(HapticFeedback.selectionClick());
-                      final ok = await ref.read(keepCheckingProvider)();
-                      ref.invalidate(backgroundCheckProvider);
-                      if (context.mounted) {
-                        showToast(
-                          context,
-                          ok
-                              ? 'August can check in the background'
-                              : 'Not allowed',
-                        );
-                      }
-                    },
-                  ),
-                ],
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+              child: Text(
+                'Every 8 minutes, August looks for messages a notification '
+                "didn't bring, with a quiet notification Android requires "
+                'while it runs. Only needed if messages from $partner arrive '
+                'late or not at all.',
+                style: VText.secondary.copyWith(
+                  color: VInk.of(context).withValues(alpha: 0.62),
+                ),
               ),
             ),
           ],

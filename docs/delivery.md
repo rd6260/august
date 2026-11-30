@@ -83,7 +83,7 @@ flowchart LR
 ```
 
 - **Push** (`lib/net/push.dart`): a background handler opens the sealed body with the vault's key, and shows the message text (or just "New message" with Settings › Notifications › Show message text off) or the moment on its own channel. It never acks.
-- **The background check** (`lib/net/background_check.dart`): a quiet `flutter_foreground_task` service looks for mail **every 8 minutes**, chosen to keep Neon's compute within the free plan. It notifies about new mail but never takes it. August asks to skip battery optimisation so the check runs on time. Settings › Notifications shows when it last ran.
+- **The background check** (`lib/net/background_check.dart`): **off unless turned on** in Settings › Notifications, for phones where push doesn't get through (pushes are opened natively, so where Google's push service works it adds nothing). On, a quiet `flutter_foreground_task` service looks for mail **every 8 minutes**, chosen to keep Neon's compute within the free plan. It notifies about new mail but never takes it. Turning it on asks to skip battery optimisation so it runs on time; Settings shows when it last ran. Onboarding doesn't ask for it.
   - `--dart-define=AUGUST_CHECK_EVERY=<seconds>` shortens the interval for tests.
 - **Taking the mail:** only the open app applies and acks, so nothing is lost if a notification is swiped away.
 - **Only what a person would want to know notifies:** messages, moments and calls. Receipts, typing, doodle changes and the theme are mail too, but stay quiet.

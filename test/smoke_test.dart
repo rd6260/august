@@ -42,7 +42,7 @@ void main() {
     'Splash': () => const SplashView(),
     'Welcome': () => const WelcomePage(),
     'Your name': () => const NamePage(),
-    'Background': () => const BackgroundPage(),
+    'Notifications step': () => const NotificationsStepPage(),
     'Create pair': () => const CreatePairPage(joinsAfter: Duration(hours: 1)),
     'Enter code': () => const JoinPage(),
     'Scanner': () => const ScanPage(),

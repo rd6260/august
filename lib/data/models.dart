@@ -850,6 +850,7 @@ class AppSettings {
     this.hideInRecents = false,
     this.solidPanels = false,
     this.shareLastSeen = true,
+    this.backgroundCheck = false,
   });
 
   final bool enterSends;
@@ -867,6 +868,13 @@ class AppSettings {
   /// neither of you sees the other's.
   final bool shareLastSeen;
 
+  /// The background check (background_check.dart): every 8 min while
+  /// August is closed, a look for mail a push didn't bring, with a quiet
+  /// notification Android requires. Off unless turned on in Settings ›
+  /// Notifications: pushes, opened natively, are enough where Google's
+  /// push service works.
+  final bool backgroundCheck;
+
   Map<String, Object?> toJson() => {
     'enterSends': enterSends,
     'autoplayGifs': autoplayGifs,
@@ -877,6 +885,7 @@ class AppSettings {
     'hideInRecents': hideInRecents,
     'solidPanels': solidPanels,
     'shareLastSeen': shareLastSeen,
+    'backgroundCheck': backgroundCheck,
   };
 
   factory AppSettings.fromJson(Map<String, Object?> j) {
@@ -892,6 +901,7 @@ class AppSettings {
       hideInRecents: j['hideInRecents'] as bool? ?? d.hideInRecents,
       solidPanels: j['solidPanels'] as bool? ?? d.solidPanels,
       shareLastSeen: j['shareLastSeen'] as bool? ?? d.shareLastSeen,
+      backgroundCheck: j['backgroundCheck'] as bool? ?? d.backgroundCheck,
     );
   }
 
@@ -905,6 +915,7 @@ class AppSettings {
     bool? hideInRecents,
     bool? solidPanels,
     bool? shareLastSeen,
+    bool? backgroundCheck,
   }) => AppSettings(
     enterSends: enterSends ?? this.enterSends,
     autoplayGifs: autoplayGifs ?? this.autoplayGifs,
@@ -915,5 +926,6 @@ class AppSettings {
     hideInRecents: hideInRecents ?? this.hideInRecents,
     solidPanels: solidPanels ?? this.solidPanels,
     shareLastSeen: shareLastSeen ?? this.shareLastSeen,
+    backgroundCheck: backgroundCheck ?? this.backgroundCheck,
   );
 }

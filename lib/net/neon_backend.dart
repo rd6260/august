@@ -571,7 +571,13 @@ class NeonChatRepository implements ChatRepository {
       }
       try {
         await _checkPairing();
-        if (b.store.paired) unawaited(b.startChecking?.call());
+        // Only when turned on (Settings › Notifications); one left
+        // running from before it was a setting stops.
+        unawaited(
+          b.store.settings.backgroundCheck
+              ? b.startChecking?.call()
+              : b.stopChecking?.call(),
+        );
         await _registerPush();
         await _catchUp();
         final done = Completer<void>();

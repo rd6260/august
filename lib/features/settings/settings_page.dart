@@ -221,12 +221,15 @@ class SettingsPage extends ConsumerWidget {
             ),
             VListRow(
               title: 'Background check',
-              subtitle: checkLine(
-                neon: ref.watch(onNeonProvider),
-                last: ref.watch(backgroundCheckProvider).value,
-              ),
-              value: 'Running',
-              chevron: false,
+              subtitle: ref.watch(settingsProvider).backgroundCheck
+                  ? checkLine(
+                      neon: ref.watch(onNeonProvider),
+                      last: ref.watch(backgroundCheckProvider).value,
+                    )
+                  : null,
+              value: ref.watch(settingsProvider).backgroundCheck ? 'On' : 'Off',
+              onTap: () =>
+                  pushPage<void>(context, (_) => const NotificationsPage()),
             ),
           ],
         ),

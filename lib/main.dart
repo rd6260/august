@@ -179,9 +179,12 @@ Future<void> _start() async {
             await backend.store.flush();
             await DoodleWidget.redrawInBackground();
           }),
-          keepCheckingProvider.overrideWithValue(
-            () => BackgroundCheck.keepGoing(paired: backend.store.paired),
-          ),
+          keepCheckingProvider.overrideWithValue((on) async {
+            if (on)
+              return BackgroundCheck.keepGoing(paired: backend.store.paired);
+            await BackgroundCheck.stop();
+            return true;
+          }),
           // Over-the-air updates from GitHub Releases (Android, prod only:
           // a release would replace a dev build with one that can't see
           // its data).

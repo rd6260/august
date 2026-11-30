@@ -44,7 +44,9 @@ void main() {
     await t.pump(const Duration(seconds: 6));
   }
 
-  testWidgets('a new phone: welcome, name, background, pair, chat', (t) async {
+  testWidgets('a new phone: welcome, name, notifications, pair, chat', (
+    t,
+  ) async {
     final c = await open(t);
     expect(find.byType(WelcomePage), findsOneWidget);
     await t.tap(find.text('Start'));
@@ -53,10 +55,9 @@ void main() {
     await frames(t, 100);
     await t.tap(find.text('Continue'));
     await frames(t);
-    expect(find.text('Staying in touch'), findsOneWidget);
-    await t.tap(find.text('Allow'));
-    await frames(t, 200);
-    expect(find.text('2 of 2 allowed'), findsOneWidget);
+    // Notifications only: the background check isn't asked for.
+    expect(find.text('Notifications'), findsWidgets);
+    expect(find.text('Run in the background'), findsNothing);
     await t.tap(find.text('Continue'));
     await frames(t);
     expect(find.text(MockData.inviteCode), findsOneWidget);
@@ -78,8 +79,6 @@ void main() {
     await frames(t);
     await t.tap(find.text('Continue'));
     await frames(t);
-    await t.tap(find.text('Allow'));
-    await frames(t, 200);
     await t.tap(find.text('Continue'));
     await frames(t);
     await t.enterText(find.byType(EditableText), 'ABC123');
@@ -105,8 +104,6 @@ void main() {
     await frames(t);
     await t.tap(find.text('Continue'));
     await frames(t);
-    await t.tap(find.text('Allow'));
-    await frames(t, 200);
     await t.tap(find.text('Continue'));
     await frames(t);
     final ratio = t.view.devicePixelRatio;
