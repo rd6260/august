@@ -19,6 +19,7 @@ import 'net/config.dart';
 import 'data/providers.dart';
 import 'net/background_check.dart';
 import 'net/neon_backend.dart';
+import 'platform/native_push.dart';
 import 'net/lrclib.dart';
 import 'net/neon_calls.dart';
 import 'net/phone_media.dart';
@@ -122,6 +123,9 @@ Future<void> _start() async {
       }
       ..askNotifications = Push.ask
       ..pushToken = Push.token;
+    // The native push handler opens and shows messages as they land.
+    backend.store.saved = () => unawaited(NativePush.sync(backend));
+    unawaited(NativePush.sync(backend));
     if (android) {
       BackgroundCheck.init();
       // The widget's caption redraws it (widget_refresh.dart).

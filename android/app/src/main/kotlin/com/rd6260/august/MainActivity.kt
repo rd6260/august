@@ -19,6 +19,11 @@ class MainActivity : FlutterActivity() {
         /// The screen that's open now, if any.
         private var shown: MainActivity? = null
 
+        /// August is on screen (resumed): PushFallback stays quiet.
+        @Volatile
+        var visible = false
+            private set
+
         /// The call ended with no screen open: the engine goes too.
         private fun endCall() {
             callOn = false
@@ -49,6 +54,16 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         // Opened by sharing photos or videos to August.
         ShareIntake.handle(this, intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        visible = true
+    }
+
+    override fun onPause() {
+        visible = false
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -158,6 +173,27 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        // What NativePush.kt needs to open and show a push as it lands
+        // (native_push.dart).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "august/push")
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "profile" -> {
+                            @Suppress("UNCHECKED_CAST")
+                            PushProfile.save(this, org.json.JSONObject(call.arguments as Map<String, Any?>))
+                            result.success(null)
+                        }
+                        "forget" -> {
+                            PushProfile.forget(this)
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("push", e.toString(), null)
+                }
+            }
         // "Hide in recent apps" (C36): FLAG_SECURE blanks August in the
         // app switcher and blocks screenshots of it.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "august/window")

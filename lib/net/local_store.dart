@@ -242,9 +242,14 @@ class LocalStore {
     _save = Timer(const Duration(milliseconds: 300), flush);
   }
 
+  /// Told after each save (the app hands what notifications need to the
+  /// native push handler).
+  void Function()? saved;
+
   /// Writes what changed, now. Writes queue up, one after another.
   Future<void> flush() {
     _save?.cancel();
+    saved?.call();
     // What to write is worked out now, from memory as it is; only the
     // changed things are encoded.
     final values = _values();

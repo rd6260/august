@@ -94,6 +94,9 @@ dependencies {
     // The floating call window draws the call's video itself
     // (CallOverlay.kt): flutter_webrtc's WebRTC, which it ships already.
     compileOnly("io.github.webrtc-sdk:android:150.7871.04")
+    // A push opened natively (NativePush.kt): XChaCha20-Poly1305, and its
+    // key kept behind the Keystore. The version flutter_secure_storage uses.
+    implementation("com.google.crypto.tink:tink-android:1.23.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
 

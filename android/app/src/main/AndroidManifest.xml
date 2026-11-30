@@ -88,6 +88,17 @@
             android:name="com.rd6260.august.CHECK_ICON"
             android:resource="@drawable/ic_notification" />
         <!-- The home screen widget: the doodle you both picked. -->
+        <!-- A push opened and shown natively the moment it lands
+             (NativePush.kt): FCM's own broadcast, alongside
+             firebase_messaging's receiver. -->
+        <receiver
+            android:name=".NativePush"
+            android:exported="true"
+            android:permission="com.google.android.c2dm.permission.SEND">
+            <intent-filter>
+                <action android:name="com.google.android.c2dm.intent.RECEIVE" />
+            </intent-filter>
+        </receiver>
         <receiver
             android:name=".DoodleWidget"
             android:exported="false"

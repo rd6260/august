@@ -60,6 +60,10 @@ class Channel {
   final SecretKey _key;
   static final _aead = Xchacha20.poly1305Aead();
 
+  /// The raw key, for the native push handler (NativePush.kt), which
+  /// opens a message as its push lands. Kept there behind the Keystore.
+  Future<List<int>> keyBytes() => _key.extractBytes();
+
   Future<String> seal(List<int> plain) async {
     final box = await _aead.encrypt(plain, secretKey: _key);
     return base64Encode(box.concatenation());

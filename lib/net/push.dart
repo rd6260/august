@@ -14,6 +14,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart'
     as notify
     show Message, Person;
 
+import 'package:path_provider/path_provider.dart';
+
 import '../core/theme/v_colors.dart';
 import '../data/models.dart';
 import '../features/moments/moment_copy.dart' show MomentCopy;
@@ -340,7 +342,7 @@ abstract final class Push {
     // August is open: the message is on screen already.
     if (await OnScreen.now()) return;
     final dir = await DataHome.dir();
-    final avatar = await _avatar(n.title, store?.partnerPhoto, dir);
+    final avatar = await avatarFor(n.title, store?.partnerPhoto, dir);
     final them = notify.Person(
       key: 'partner',
       name: n.title,
@@ -348,12 +350,13 @@ abstract final class Push {
       icon: avatar == null ? null : BitmapFilePathAndroidIcon(avatar),
     );
     final StyleInformation style;
+    // Already shown: by NativePush.kt as the push landed, or by a push and
+    // the background check both finding it.
+    final pending = await _remember(key: key, text: n.body, moment: n.moment);
+    if (pending == null) return;
     if (n.moment) {
       style = BigTextStyleInformation(n.body);
     } else {
-      final pending = await _remember(dir, key: key, text: n.body);
-      // Already shown (a push and the background check both found it).
-      if (pending == null) return;
       style = MessagingStyleInformation(
         const notify.Person(key: 'me', name: 'You'),
         groupConversation: false,
@@ -388,17 +391,21 @@ abstract final class Push {
     );
   }
 
-  static File _pendingFile(Directory dir) => File('${dir.path}/notified.json');
+  /// What's been shown since August was last open, shared with
+  /// NativePush.kt (which writes it first, as a push lands): in the app's
+  /// own files whatever the profile, so both find it.
+  static Future<File> _pendingFile() async =>
+      File('${(await getApplicationSupportDirectory()).path}/notified.json');
 
-  /// Adds a message to the ones shown since August was last open, and
-  /// returns them (the last few, oldest first), or null when [key] was
-  /// shown already.
-  static Future<List<({String text, DateTime at})>?> _remember(
-    Directory dir, {
+  /// Adds a message (or a moment) to the ones shown since August was last
+  /// open, and returns the messages (the last few, oldest first), or null
+  /// when [key] was shown already.
+  static Future<List<({String text, DateTime at})>?> _remember({
     required String? key,
     required String text,
+    bool moment = false,
   }) async {
-    final f = _pendingFile(dir);
+    final f = await _pendingFile();
     var list = <Map<String, Object?>>[];
     try {
       if (f.existsSync()) {
@@ -411,28 +418,42 @@ abstract final class Push {
       list = [];
     }
     if (key != null && list.any((e) => e['key'] == key)) return null;
+    final now = DateTime.now();
     list = [
       ...list,
-      {'key': key, 'text': text, 'at': DateTime.now().toIso8601String()},
+      {
+        'key': key,
+        'text': text,
+        'at': now.toIso8601String(),
+        'ms': now.millisecondsSinceEpoch,
+        if (moment) 'moment': true,
+      },
     ];
-    if (list.length > 6) list = list.sublist(list.length - 6);
+    if (list.length > 12) list = list.sublist(list.length - 12);
     try {
       await f.writeAsString(jsonEncode(list), flush: true);
     } on Object {
       // Can't write: it shows just this one.
     }
-    return [
+    final messages = [
       for (final e in list)
-        (
-          text: e['text']! as String,
-          at: DateTime.tryParse(e['at'] as String? ?? '') ?? DateTime.now(),
-        ),
+        if (e['moment'] != true)
+          (
+            text: e['text']! as String,
+            at: switch (e['ms']) {
+              final num ms => DateTime.fromMillisecondsSinceEpoch(ms.toInt()),
+              _ => DateTime.tryParse(e['at'] as String? ?? '') ?? now,
+            },
+          ),
     ];
+    return messages.length > 6
+        ? messages.sublist(messages.length - 6)
+        : messages;
   }
 
   /// The partner's picture for the notification: their photo, or their
   /// initial drawn as August does (Doto on a dark round), as a file.
-  static Future<String?> _avatar(
+  static Future<String?> avatarFor(
     String name,
     String? photo,
     Directory dir,
@@ -489,7 +510,7 @@ abstract final class Push {
   static Future<void> clear() async {
     try {
       await _local.cancelAll();
-      final f = _pendingFile(await DataHome.dir());
+      final f = await _pendingFile();
       if (f.existsSync()) await f.delete();
     } on Object {
       // Nothing to clear.
@@ -526,26 +547,44 @@ Future<void> _background(RemoteMessage message) async {
     }
     return;
   }
-  await Push.ready();
-  final store = await LocalStore.open(dir);
+  final mail = message.data['id'] as String?;
   final arrived = <String>[];
   try {
-    final n = await Push.describe(
-      message.data,
-      vault: await DataHome.vault(),
-      store: store,
-      arrived: (m) => arrived.add(m.id),
-    );
-    if (n != null) {
-      await Push.show(
-        n,
-        id: n.moment ? 2 : 1,
-        key: message.data['id'] as String?,
+    await Push.ready();
+    final store = await LocalStore.open(dir);
+    try {
+      final n = await Push.describe(
+        message.data,
+        vault: await DataHome.vault(),
         store: store,
+        arrived: (m) => arrived.add(m.id),
       );
+      if (n != null) {
+        await Push.show(n, id: n.moment ? 2 : 1, key: mail, store: store);
+      }
+    } finally {
+      await store.close();
     }
-  } finally {
-    await store.close();
+  } on Object catch (e) {
+    // Couldn't open or show it: still say something came.
+    debugPrint('push: $e');
+    final kind = message.data['kind'];
+    if (kind != 'msg' && kind != 'moment') return;
+    final from = message.data['sender'] as String?;
+    try {
+      await Push.show(
+        (
+          title: from == null || from.isEmpty ? 'Your person' : from,
+          body: kind == 'moment' ? 'Sent you something 💗' : 'New message',
+          moment: kind == 'moment',
+          tint: null,
+        ),
+        id: kind == 'moment' ? 2 : 1,
+        key: mail,
+      );
+    } on Object {
+      return;
+    }
   }
   await tellDelivered(arrived, dir: dir);
 }
