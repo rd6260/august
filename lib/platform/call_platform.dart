@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -29,6 +30,12 @@ abstract final class CallPlatform {
         // Accept or Decline on NativePush.kt's ringing notification.
         case 'choice':
           Push.choose(call.arguments as String?);
+        // The ringing notification itself opened August (full screen, or
+        // tapped): the call screen, ringing.
+        case 'ring':
+          if (call.arguments case {'id': final String id, 'video': final v}) {
+            Push.rang(id, video: v == true);
+          }
       }
     });
   }
@@ -41,6 +48,8 @@ abstract final class CallPlatform {
       final c = await _channel.invokeMethod<Object?>('takeChoice');
       if (c case {'choice': 'accept', 'id': final String id}) {
         Push.accepted(id, video: c['video'] == true);
+      } else if (c case {'choice': 'ring', 'id': final String id}) {
+        Push.rang(id, video: c['video'] == true);
       } else if (c case {'choice': final String choice}) {
         Push.choose(choice);
       }
@@ -76,6 +85,20 @@ abstract final class CallPlatform {
   /// Shows August over the phone's lock screen (and wakes it): only while
   /// a call rings or goes on. Ended turns it off again.
   static Future<void> overLock(bool on) => _call('overLock', on);
+
+  /// Leaving the call screen: the phone unlocks first if it's locked (the
+  /// call shows over the lock screen; the rest of August doesn't). True
+  /// once it is, or if it wasn't; false if it stayed locked.
+  static Future<bool> unlock() async {
+    // Not on Android: no lock screen to be over.
+    if (!Platform.isAndroid) return true;
+    _listen();
+    try {
+      return await _channel.invokeMethod<bool>('unlock') ?? true;
+    } on Object {
+      return true;
+    }
+  }
 
   /// A minimised video call floats in a window of its own over
   /// everything, August and other apps alike (CallOverlay.kt): allowed

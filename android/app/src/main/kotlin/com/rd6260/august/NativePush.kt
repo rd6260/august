@@ -56,6 +56,16 @@ class NativePush : BroadcastReceiver() {
         /// The call stopped ringing (answered, declined, ended).
         fun stopRinging(context: Context) {
             context.getSystemService(NotificationManager::class.java).cancel(RING_ID)
+            RingActivity.close()
+        }
+
+        /// push.dart's Push.ring, August running (a call from the live
+        /// socket): rings as a push would, its own screen and all. False
+        /// with no profile yet (Dart rings then).
+        fun ringFromApp(context: Context, callId: String, video: Boolean): Boolean {
+            val p = PushProfile.load(context) ?: return false
+            NativePush().ring(context, p, callId, video, RING_MS)
+            return true
         }
     }
 
@@ -152,10 +162,11 @@ class NativePush : BroadcastReceiver() {
             )
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        // Full screen (the phone locked or idle) or tapped: the ringing
+        // call's own screen (RingActivity), over the lock screen at once.
         val show = PendingIntent.getActivity(
             context, 10,
-            Intent(context, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            RingActivity.intent(context, callId, video, until = System.currentTimeMillis() + left),
             flags,
         )
         val accept = PendingIntent.getActivity(

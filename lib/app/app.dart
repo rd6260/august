@@ -137,20 +137,17 @@ class _AugustAppState extends ConsumerState<AugustApp> {
                   offstage: locked || _splash,
                   child: TickerMode(
                     enabled: !locked && !_splash,
-                    // A call goes on over everything, wherever you are.
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        child!,
-                        CallHost(router: _router),
-                      ],
-                    ),
+                    child: child!,
                   ),
                 ),
                 if (_splash)
                   const SplashView()
                 else if (locked)
                   const LockScreen(),
+                // A call goes on over everything, wherever you are; over
+                // the lock too: one ringing in is answered without the
+                // PIN (shrunk, the lock's still there around it).
+                CallHost(router: _router),
               ],
             ),
           ),

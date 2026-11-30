@@ -247,14 +247,27 @@ class _CallPageState extends ConsumerState<CallPage>
     Navigator.of(context).pop(row);
   }
 
-  void _minimize() {
+  /// Shrinks the call, August around it: the phone unlocks first if it's
+  /// locked (the call shows over the lock screen; the chat doesn't).
+  Future<void> _minimize() async {
     if (widget.onClose == null) return;
-    HapticFeedback.selectionClick();
+    unawaited(HapticFeedback.selectionClick());
+    if (!await CallPlatform.unlock() || !mounted) return;
     setState(() {
       _picking = false;
       _moments = false;
     });
     ref.read(callMinimizedProvider.notifier).set(true);
+  }
+
+  @override
+  void didUpdateWidget(CallPage old) {
+    super.didUpdateWidget(old);
+    // Over the lock screen only full screen: shrunk, August around it
+    // isn't for the lock screen.
+    if (widget.minimized != old.minimized) {
+      unawaited(CallPlatform.overLock(!widget.minimized));
+    }
   }
 
   /// A connected video call, on Neon: it can float (CallOverlay.kt).
@@ -473,6 +486,8 @@ class _CallPageState extends ConsumerState<CallPage>
     final link = _link;
     if (link != null) {
       _updates = link.updates.listen(_onUpdate);
+      // Opened by its notification: the offer may not be in yet.
+      if (widget.callId case final id? when widget.incoming) link.expect(id);
       if (!widget.incoming) {
         unawaited(
           link.dial(

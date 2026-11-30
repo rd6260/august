@@ -8,6 +8,7 @@ import 'package:august/app/app.dart';
 import 'package:august/data/models.dart';
 import 'package:august/data/providers.dart';
 import 'package:august/features/calls/call_page.dart';
+import 'package:august/features/lock/lock_pages.dart';
 import 'package:august/mock/mock_repositories.dart';
 import 'package:august/net/push.dart';
 
@@ -20,7 +21,11 @@ void main() {
     }
   }
 
-  Future<ProviderContainer> open(WidgetTester t, {CallLink? link}) async {
+  Future<ProviderContainer> open(
+    WidgetTester t, {
+    CallLink? link,
+    bool locked = false,
+  }) async {
     t.view.physicalSize = const Size(1170, 2532);
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
@@ -39,7 +44,11 @@ void main() {
     addTearDown(c.dispose);
     c
         .read(sessionProvider.notifier)
-        .set(c.read(sessionProvider).copyWith(locked: false));
+        .set(
+          c
+              .read(sessionProvider)
+              .copyWith(locked: locked, pin: locked ? '2468' : null),
+        );
     await t.pumpWidget(
       UncontrolledProviderScope(container: c, child: const AugustApp()),
     );
@@ -251,6 +260,29 @@ void main() {
     expect(t.takeException(), isNull);
     await close(t);
   });
+
+  testWidgets(
+    'opened by its ringing notification: the call rings, over the PIN lock',
+    (t) async {
+      Push.rang('c2', video: true);
+      final link = _Link();
+      final c = await open(t, link: link, locked: true);
+      await frames(t);
+      // Straight to the call screen, ringing, before its offer's in: above
+      // August's lock, which is still there under it.
+      expect(c.read(callSessionProvider)?.id, 'c2');
+      expect(find.text('is calling you'), findsOneWidget);
+      expect(find.byType(LockScreen), findsOneWidget);
+      expect(link.expected, ['c2']);
+      expect(link.answered, 0);
+      link.say(const CallUpdate(CallPhase.ended, CallEnd.theyHungUp));
+      await frames(t);
+      expect(c.read(callSessionProvider), isNull);
+      expect(find.byType(LockScreen), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await close(t);
+    },
+  );
 }
 
 /// A call on Neon, without the network: it does what it's told to say.
@@ -266,6 +298,9 @@ class _Link implements CallLink {
   Future<void> dial({required bool video, required String id}) async =>
       say(const CallUpdate(CallPhase.ringing));
   var answered = 0;
+  final expected = <String>[];
+  @override
+  void expect(String id) => expected.add(id);
   @override
   Future<void> answer() async => answered++;
   @override

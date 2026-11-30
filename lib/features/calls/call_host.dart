@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../data/providers.dart';
+import '../../platform/call_platform.dart';
 import 'call_page.dart';
 
 /// The call on now, over the whole app (not a page in it), so it lives on
@@ -32,12 +33,17 @@ class _CallHostState extends ConsumerState<CallHost> {
     }
   }
 
-  /// Back with the call full screen: shrink it (while it rings in, back
-  /// does nothing: answer or decline).
+  /// Back with the call full screen: shrink it, once the phone's unlocked
+  /// if it's locked (while it rings in, back does nothing: answer or
+  /// decline).
   Future<bool> _onBack() async {
     final session = ref.read(callSessionProvider);
     if (session == null || ref.read(callMinimizedProvider)) return false;
-    ref.read(callMinimizedProvider.notifier).set(true);
+    unawaited(() async {
+      if (!await CallPlatform.unlock() || !mounted) return;
+      if (ref.read(callSessionProvider) != session) return;
+      ref.read(callMinimizedProvider.notifier).set(true);
+    }());
     return true;
   }
 

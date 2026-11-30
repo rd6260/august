@@ -38,7 +38,8 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        /// Accept or Decline on NativePush's ringing notification, as an
+        /// Accept or Decline on NativePush's ringing notification, or
+        /// "ring" (the notification itself, full screen or tapped), as an
         /// extra on the intent that opens August.
         const val CALL_CHOICE = "august.callChoice"
         const val CALL_ID = "august.callId"
@@ -97,17 +98,61 @@ class MainActivity : FlutterActivity() {
         callChoice(intent, running)
     }
 
-    /// Opened by Accept on NativePush's ringing notification: it stops
-    /// ringing, and the call screen answers (told now if Dart is running,
-    /// else Dart takes it as it starts). Once per tap.
+    /// Opened by a ringing call's notification: over the lock screen at
+    /// once (not when Dart gets there), and the call screen opens on it,
+    /// ringing ("ring": the notification itself) or answering (Accept,
+    /// which stops the ringing). Told now if Dart is running, else Dart
+    /// takes it as it starts. Once per tap.
     private fun callChoice(intent: android.content.Intent, running: Boolean) {
-        val choice = intent.getStringExtra(CALL_CHOICE) ?: return
-        val callId = intent.getStringExtra(CALL_ID)
-        val video = intent.getBooleanExtra(CALL_VIDEO, false)
+        // push.dart's own ringing notification (flutter_local_notifications):
+        // its payload is "call:<v|a>:<id>".
+        val payload = intent.getStringExtra("payload")
+            ?.takeIf { it.startsWith("call:") }
+            ?.split(":", limit = 3)
+        val action = intent.getStringExtra("actionId")
+        // Its Accept: Dart answers (Push.launchedFrom); over the lock
+        // screen from now.
+        if (payload != null && action == "accept") return overLock(true)
+        val choice = intent.getStringExtra(CALL_CHOICE)
+            ?: (if (payload != null && action == null) "ring" else null)
+            ?: return
+        val callId = intent.getStringExtra(CALL_ID) ?: payload?.getOrNull(2)
+        val video = if (intent.hasExtra(CALL_VIDEO)) {
+            intent.getBooleanExtra(CALL_VIDEO, false)
+        } else {
+            payload?.getOrNull(1) == "v"
+        }
+        // Taken: not again if this screen is made anew (turned, say).
         intent.removeExtra(CALL_CHOICE)
-        NativePush.stopRinging(this)
+        intent.removeExtra(CALL_ID)
+        if (payload != null) intent.removeExtra("payload")
+        if (choice != "ring") NativePush.stopRinging(this)
+        if (choice != "decline") overLock(true)
+        if (choice == "ring") {
+            val ring = mapOf("id" to callId, "video" to video)
+            val channel = callChannel
+            if (running && engine != null && channel != null) {
+                channel.invokeMethod("ring", ring)
+            } else {
+                pendingChoice = ring + ("choice" to "ring")
+            }
+            return
+        }
         if (!(running && tellCall(choice))) {
             pendingChoice = mapOf("choice" to choice, "id" to callId, "video" to video)
+        }
+    }
+
+    /// Over the lock screen, waking it: only while a call rings or goes on.
+    private fun overLock(on: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(on)
+            setTurnScreenOn(on)
+        } else {
+            @Suppress("DEPRECATION")
+            val flags = android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            if (on) window.addFlags(flags) else window.clearFlags(flags)
         }
     }
 
@@ -196,21 +241,34 @@ class MainActivity : FlutterActivity() {
                 // Only while a call rings or goes on: over the lock screen,
                 // and waking it.
                 "overLock" -> {
-                    val on = call.arguments as? Boolean ?: false
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
-                        setShowWhenLocked(on)
-                        setTurnScreenOn(on)
-                    }
+                    overLock(call.arguments as? Boolean ?: false)
                     result.success(null)
+                }
+                // Leaving the call screen while the phone is locked: it
+                // unlocks first (the chat isn't for anyone with the phone).
+                // True once it is, or if it wasn't locked.
+                "unlock" -> {
+                    val keyguard = getSystemService(android.app.KeyguardManager::class.java)
+                    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O ||
+                        keyguard == null || !keyguard.isKeyguardLocked
+                    ) {
+                        result.success(true)
+                    } else {
+                        keyguard.requestDismissKeyguard(
+                            this,
+                            object : android.app.KeyguardManager.KeyguardDismissCallback() {
+                                override fun onDismissSucceeded() = result.success(true)
+                                override fun onDismissCancelled() = result.success(false)
+                                override fun onDismissError() = result.success(false)
+                            },
+                        )
+                    }
                 }
                 "stop" -> {
                     CallService.stop(this)
                     CallOverlay.hide()
                     endCall()
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
-                        setShowWhenLocked(false)
-                        setTurnScreenOn(false)
-                    }
+                    overLock(false)
                     result.success(null)
                 }
                 // Accept that opened August, for the call screen.
@@ -254,6 +312,19 @@ class MainActivity : FlutterActivity() {
                         }
                         "forget" -> {
                             PushProfile.forget(this)
+                            result.success(null)
+                        }
+                        // push.dart's Push.ring and stopRinging, August
+                        // running: the same ringing as a push's.
+                        "ring" -> result.success(
+                            NativePush.ringFromApp(
+                                this,
+                                call.argument<String>("id") ?: "",
+                                call.argument<Boolean>("video") ?: false,
+                            ),
+                        )
+                        "stopRinging" -> {
+                            NativePush.stopRinging(this)
                             result.success(null)
                         }
                         else -> result.notImplemented()

@@ -254,6 +254,11 @@ abstract interface class CallLink {
   /// The call on now or ringing in, if any.
   String? get callId;
 
+  /// Call [id] rings in, its offer still on the way (August opened by
+  /// its notification): Decline declines it, and its caller hanging up
+  /// ends it, before the offer's in.
+  void expect(String id);
+
   /// Picks up the call that's ringing.
   Future<void> answer();
 

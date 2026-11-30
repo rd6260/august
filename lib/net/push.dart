@@ -94,6 +94,24 @@ abstract final class Push {
     return a;
   }
 
+  /// Call [id]'s ringing notification opened August (full screen over the
+  /// lock screen, or tapped): the call screen opens on it at once,
+  /// ringing, before its offer is in (the shell takes it, as it starts or
+  /// from [ringingIn]).
+  static ({String id, bool video})? _rang;
+  static final ringingIn = StreamController<void>.broadcast();
+
+  static void rang(String id, {required bool video}) {
+    _rang = (id: id, video: video);
+    ringingIn.add(null);
+  }
+
+  static ({String id, bool video})? takeRang() {
+    final r = _rang;
+    _rang = null;
+    return r;
+  }
+
   /// The choice made on the notification before the call screen was up
   /// (August opened by Accept), taken once.
   static String? takeCallChoice() {
@@ -137,11 +155,23 @@ abstract final class Push {
     if (await _remember(key: 'call:$callId', text: '', call: true) == null) {
       return;
     }
+    // August running: NativePush.kt rings, as for a push, with its own
+    // ringing screen over the lock screen (RingActivity.kt).
+    try {
+      final rung = await _native.invokeMethod<bool>('ring', {
+        'id': callId,
+        'video': video,
+      });
+      if (rung == true) return;
+    } on Object {
+      // A background isolate, or not Android: rung here.
+    }
     await _local.show(
       id: ringId,
       title: name,
       body: video ? 'Video call' : 'Voice call',
-      payload: 'call:$callId',
+      // As MainActivity.kt reads it: "call:<v|a>:<id>".
+      payload: 'call:${video ? 'v' : 'a'}:$callId',
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           calls.id,
@@ -184,7 +214,16 @@ abstract final class Push {
     } on Object {
       // Not showing.
     }
+    // And NativePush.kt's, with its ringing screen.
+    try {
+      await _native.invokeMethod<void>('stopRinging');
+    } on Object {
+      // Not there.
+    }
   }
+
+  /// MainActivity.kt's side of the push (NativePush.kt), August running.
+  static const _native = MethodChannel('august/push');
 
   /// Sets up Firebase and the notification channels. [onWake] runs when a
   /// push arrives while August is open.
@@ -728,8 +767,9 @@ Future<void> tellDelivered(
 @pragma('vm:entry-point')
 Future<void> _declineInBackground(NotificationResponse r) async {
   if (r.actionId != 'decline') return;
+  // "call:<v|a>:<id>", as Push.ring sets it.
   final callId = r.payload?.startsWith('call:') == true
-      ? r.payload!.substring(5)
+      ? r.payload!.split(':').skip(2).join(':')
       : null;
   if (callId == null) return;
   WidgetsFlutterBinding.ensureInitialized();

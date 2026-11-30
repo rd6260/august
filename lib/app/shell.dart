@@ -215,6 +215,7 @@ class _UpdateListenerState extends ConsumerState<_UpdateListener> {
   void initState() {
     super.initState();
     _life; // listening from now
+    _ringing; // and from now
     // Reply or Mark as read on a notification, August running: as if from
     // the chat.
     _actions = NativePush.actions.stream.listen((a) {
@@ -235,6 +236,8 @@ class _UpdateListenerState extends ConsumerState<_UpdateListener> {
           callId: call.id,
           accepted: true,
         );
+      } else {
+        _rang();
       }
       final whatsNew = await ref.read(updaterProvider.notifier).start();
       if (whatsNew != null && mounted) {
@@ -245,9 +248,23 @@ class _UpdateListenerState extends ConsumerState<_UpdateListener> {
 
   StreamSubscription<({String action, String? text})>? _actions;
 
+  /// Opened by a ringing call's notification: straight to the call
+  /// screen, ringing (not the chat first).
+  late final StreamSubscription<void> _ringing = Push.ringingIn.stream.listen(
+    (_) => _rang(),
+  );
+
+  void _rang() {
+    if (!mounted) return;
+    if (Push.takeRang() case final call?) {
+      unawaited(answerCall(context, ref, video: call.video, callId: call.id));
+    }
+  }
+
   @override
   void dispose() {
     unawaited(_actions?.cancel());
+    unawaited(_ringing.cancel());
     _life.dispose();
     super.dispose();
   }

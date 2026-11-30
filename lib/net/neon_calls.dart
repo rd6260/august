@@ -46,6 +46,9 @@ class NeonCalls implements CallLink {
   String? _id;
   bool _video = false;
   CallEnvelope? _ringing;
+
+  /// Ringing in by its notification, the offer not in yet ([expect]).
+  String? _expected;
   Timer? _ringOut;
   bool _connected = false;
 
@@ -165,6 +168,11 @@ class NeonCalls implements CallLink {
   String? get callId => _id ?? _ringing?.id;
 
   @override
+  void expect(String id) {
+    if (_id == null && _ringing == null) _expected = id;
+  }
+
+  @override
   Future<void> dial({required bool video, required String id}) async {
     _id = id;
     _video = video;
@@ -246,6 +254,7 @@ class NeonCalls implements CallLink {
       case 'offer':
         // Ringing here; CallArrived opens the incoming call page.
         _ringing = e;
+        _expected = null;
       case 'answer' when e.id == _id && _pc != null:
         _say(const CallUpdate(CallPhase.connecting));
         await _pc!.setRemoteDescription(
@@ -253,18 +262,20 @@ class NeonCalls implements CallLink {
         );
       case 'decline' when e.id == _id:
         await _close(CallEnd.declined);
-      case 'end' when e.id == _id || e.id == _ringing?.id:
+      case 'end' when e.id == _id || e.id == _ringing?.id || e.id == _expected:
         _ringing = null;
+        _expected = null;
         await _close(CallEnd.theyHungUp);
     }
   }
 
   @override
   Future<void> hangUp() async {
-    final ringing = _ringing;
+    final ringing = _ringing?.id ?? (_id == null ? _expected : null);
     if (ringing != null) {
       _ringing = null;
-      await b.post(MailKind.call, CallEnvelope(op: 'decline', id: ringing.id));
+      _expected = null;
+      await b.post(MailKind.call, CallEnvelope(op: 'decline', id: ringing));
       return _close(CallEnd.declined);
     }
     await _close(CallEnd.hungUp, tell: true);
@@ -277,6 +288,7 @@ class NeonCalls implements CallLink {
     }
     _ringOut?.cancel();
     _id = null;
+    _expected = null;
     final pc = _pc;
     _pc = null;
     for (final t in _local?.getTracks() ?? const <MediaStreamTrack>[]) {
