@@ -490,19 +490,59 @@ class NotificationsPage extends ConsumerWidget {
             ],
           ),
         VListGroup(
-          label: 'Messages',
           children: [
             VListRow(
-              title: 'Show message text',
-              subtitle: 'Off shows "New message from $partner"',
+              title: 'Allow notifications',
+              subtitle: settings.notifications
+                  ? "$partner's messages, pokes and calls"
+                  : 'Off: none. Reminders you set still ring',
               trailing: VSwitch(
-                value: settings.showPreview,
+                value: settings.notifications,
                 onChanged: (v) => ref
                     .read(settingsProvider.notifier)
-                    .update((s) => s.copyWith(showPreview: v)),
+                    .update((s) => s.copyWith(notifications: v)),
               ),
             ),
           ],
+        ),
+        // With notifications off, what they'd say doesn't matter.
+        Opacity(
+          opacity: settings.notifications ? 1 : 0.4,
+          child: IgnorePointer(
+            ignoring: !settings.notifications,
+            child: VListGroup(
+              label: 'Messages',
+              children: [
+                VListRow(
+                  title: 'Hide name and message',
+                  subtitle: 'Only "August · New message", whatever comes',
+                  trailing: VSwitch(
+                    value: settings.hideContent,
+                    onChanged: (v) => ref
+                        .read(settingsProvider.notifier)
+                        .update((s) => s.copyWith(hideContent: v)),
+                  ),
+                ),
+                // Hidden says nothing of the text either.
+                Opacity(
+                  opacity: settings.hideContent ? 0.4 : 1,
+                  child: IgnorePointer(
+                    ignoring: settings.hideContent,
+                    child: VListRow(
+                      title: 'Show message text',
+                      subtitle: 'Off shows "New message from $partner"',
+                      trailing: VSwitch(
+                        value: settings.showPreview && !settings.hideContent,
+                        onChanged: (v) => ref
+                            .read(settingsProvider.notifier)
+                            .update((s) => s.copyWith(showPreview: v)),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
         VListGroup(
           label: 'Pokes',

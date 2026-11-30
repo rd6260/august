@@ -123,6 +123,7 @@ abstract final class Push {
     required String name,
     required bool video,
     required String callId,
+    bool hide = false,
   }) async {
     if (await OnScreen.now()) return;
     // Rung already, by NativePush.kt as the push landed (or by a push and
@@ -132,8 +133,13 @@ abstract final class Push {
     }
     await _local.show(
       id: ringId,
-      title: name,
-      body: video ? 'Video call' : 'Voice call',
+      // Hidden: not who, nor what kind.
+      title: hide ? 'August' : name,
+      body: hide
+          ? 'Incoming call'
+          : video
+          ? 'Video call'
+          : 'Voice call',
       payload: 'call:$callId',
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
@@ -271,6 +277,35 @@ abstract final class Push {
     required LocalStore store,
     void Function(Message message)? arrived,
   }) async {
+    final settings = store.settings;
+    final n = await _describe(
+      data,
+      vault: vault,
+      store: store,
+      arrived: arrived,
+    );
+    // Notifications off (Settings › Notifications): none at all.
+    if (n == null || !settings.notifications) return null;
+    // Hidden: who, what and what kind, all left out.
+    if (settings.hideContent) return hidden;
+    return n;
+  }
+
+  /// What a notification says with "Hide name and message" on, whatever
+  /// came (a moment too: its louder channel would give it away).
+  static const Notice hidden = (
+    title: 'August',
+    body: 'New message',
+    moment: false,
+    tint: null,
+  );
+
+  static Future<Notice?> _describe(
+    Map<String, dynamic> data, {
+    required Vault vault,
+    required LocalStore store,
+    void Function(Message message)? arrived,
+  }) async {
     final partner = store.partner;
     if (partner == null) return null;
     final name = partner.name.isEmpty ? 'Your person' : partner.name;
@@ -292,7 +327,14 @@ abstract final class Push {
         final sent = DateTime.tryParse(data['at'] as String? ?? '');
         final fresh =
             sent == null || DateTime.now().difference(sent).inSeconds < 45;
-        if (fresh) await ring(name: name, video: video, callId: id);
+        if (fresh && store.settings.notifications) {
+          await ring(
+            name: name,
+            video: video,
+            callId: id,
+            hide: store.settings.hideContent,
+          );
+        }
       } else {
         await stopRinging();
       }
@@ -403,7 +445,11 @@ abstract final class Push {
     // August is open: the message is on screen already.
     if (await OnScreen.now()) return;
     final dir = await DataHome.dir();
-    final avatar = await avatarFor(n.title, store?.partnerPhoto, dir);
+    // Hidden: no picture, and not their messages stacked.
+    final hide = n == hidden;
+    final avatar = hide
+        ? null
+        : await avatarFor(n.title, store?.partnerPhoto, dir);
     final them = notify.Person(
       key: 'partner',
       name: n.title,
@@ -415,7 +461,7 @@ abstract final class Push {
     // the background check both finding it.
     final pending = await _remember(key: key, text: n.body, moment: n.moment);
     if (pending == null) return;
-    if (n.moment) {
+    if (n.moment || hide) {
       style = BigTextStyleInformation(n.body);
     } else {
       style = MessagingStyleInformation(
@@ -633,18 +679,10 @@ Future<void> _background(RemoteMessage message) async {
     debugPrint('push: $e');
     final kind = message.data['kind'];
     if (kind != 'msg' && kind != 'moment') return;
-    final from = message.data['sender'] as String?;
+    // Nothing about them: the settings ("Hide name and message",
+    // notifications off) couldn't be read either.
     try {
-      await Push.show(
-        (
-          title: from == null || from.isEmpty ? 'Your person' : from,
-          body: kind == 'moment' ? 'Sent you something 💗' : 'New message',
-          moment: kind == 'moment',
-          tint: null,
-        ),
-        id: kind == 'moment' ? 2 : 1,
-        key: mail,
-      );
+      await Push.show(Push.hidden, id: 1, key: mail);
     } on Object {
       return;
     }

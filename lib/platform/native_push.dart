@@ -43,9 +43,12 @@ abstract final class NativePush {
   static Future<void> sync(NeonBackend b) async {
     if (!Platform.isAndroid) return;
     final p = b.store.partner;
-    final preview = b.store.settings.showPreview;
+    final settings = b.store.settings;
+    final preview = settings.showPreview;
     final photo = b.store.partnerPhoto;
-    final said = '${p?.pubkey}|${p?.name}|$photo|$preview';
+    final said =
+        '${p?.pubkey}|${p?.name}|$photo|$preview|'
+        '${settings.notifications}|${settings.hideContent}';
     if (said == _sent) return;
     _sent = said;
     try {
@@ -59,6 +62,9 @@ abstract final class NativePush {
         'key': base64Encode(await channel.keyBytes()),
         'name': name,
         'preview': preview,
+        // Notifications off: none; hidden: "August · New message" only.
+        'notify': settings.notifications,
+        'hide': settings.hideContent,
         'avatar': await Push.avatarFor(name, photo, b.dir),
         'moments': {
           for (final m in VMoment.values)

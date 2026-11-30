@@ -858,6 +858,8 @@ class AppSettings {
     this.solidPanels = false,
     this.shareLastSeen = true,
     this.backgroundCheck = false,
+    this.notifications = true,
+    this.hideContent = false,
   });
 
   final bool enterSends;
@@ -882,6 +884,15 @@ class AppSettings {
   /// push service works.
   final bool backgroundCheck;
 
+  /// Notifications for messages, moments and calls (Settings ›
+  /// Notifications). Off: none, from the push or the app; reminders you
+  /// set still ring.
+  final bool notifications;
+
+  /// Every notification says only "August · New message" (a call,
+  /// "Incoming call"): no name, picture, text or kind.
+  final bool hideContent;
+
   Map<String, Object?> toJson() => {
     'enterSends': enterSends,
     'autoplayGifs': autoplayGifs,
@@ -893,6 +904,8 @@ class AppSettings {
     'solidPanels': solidPanels,
     'shareLastSeen': shareLastSeen,
     'backgroundCheck': backgroundCheck,
+    'notifications': notifications,
+    'hideContent': hideContent,
   };
 
   factory AppSettings.fromJson(Map<String, Object?> j) {
@@ -909,6 +922,8 @@ class AppSettings {
       solidPanels: j['solidPanels'] as bool? ?? d.solidPanels,
       shareLastSeen: j['shareLastSeen'] as bool? ?? d.shareLastSeen,
       backgroundCheck: j['backgroundCheck'] as bool? ?? d.backgroundCheck,
+      notifications: j['notifications'] as bool? ?? d.notifications,
+      hideContent: j['hideContent'] as bool? ?? d.hideContent,
     );
   }
 
@@ -923,6 +938,8 @@ class AppSettings {
     bool? solidPanels,
     bool? shareLastSeen,
     bool? backgroundCheck,
+    bool? notifications,
+    bool? hideContent,
   }) => AppSettings(
     enterSends: enterSends ?? this.enterSends,
     autoplayGifs: autoplayGifs ?? this.autoplayGifs,
@@ -934,5 +951,7 @@ class AppSettings {
     solidPanels: solidPanels ?? this.solidPanels,
     shareLastSeen: shareLastSeen ?? this.shareLastSeen,
     backgroundCheck: backgroundCheck ?? this.backgroundCheck,
+    notifications: notifications ?? this.notifications,
+    hideContent: hideContent ?? this.hideContent,
   );
 }

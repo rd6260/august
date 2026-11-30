@@ -78,10 +78,22 @@ class NativePush : BroadcastReceiver() {
         val sealed = intent.getStringExtra("body") ?: return
         val profile = PushProfile.load(context) ?: return
         val env = JSONObject(String(open(profile.key, sealed), Charsets.UTF_8))
+        // Notifications off (Settings › Notifications): none; a call that
+        // rang before still stops.
+        if (!profile.notify) {
+            if (env.optString("type") == "call" && env.optString("op") !in setOf("ring", "offer")) {
+                stopRinging(context)
+            }
+            return
+        }
         if (env.optString("type") == "call") return call(context, intent, profile, env)
         if (env.optString("type") != "msg") return
         val body = env.optJSONObject("body") ?: return
-        val notice = describe(body, profile) ?: return
+        val notice = describe(body, profile)?.let {
+            // Hidden: who, what and what kind left out (a moment too: its
+            // louder channel would give it away).
+            if (profile.hide) Notice("New message", moment = false, color = ACCENT) else it
+        } ?: return
         val stack = Shown.remember(
             context,
             mail,
@@ -160,12 +172,14 @@ class NativePush : BroadcastReceiver() {
             @Suppress("DEPRECATION")
             Notification.Builder(context).setPriority(Notification.PRIORITY_MAX)
         }
-        val avatar = p.avatar?.let { decode(it) }
+        // Hidden: not who, nor what kind.
+        val avatar = if (p.hide) null else p.avatar?.let { decode(it) }
+        val name = if (p.hide) "August" else p.name
         builder
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(ACCENT)
-            .setContentTitle(p.name)
-            .setContentText(if (video) "Video call" else "Voice call")
+            .setContentTitle(name)
+            .setContentText(if (p.hide) "Incoming call" else if (video) "Video call" else "Voice call")
             .setCategory(Notification.CATEGORY_CALL)
             .setOngoing(true)
             .setAutoCancel(false)
@@ -179,13 +193,13 @@ class NativePush : BroadcastReceiver() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && fullScreen) {
             val caller = Person.Builder()
                 .setKey("partner")
-                .setName(p.name)
+                .setName(name)
                 .setImportant(true)
                 .apply { if (avatar != null) setIcon(Icon.createWithBitmap(avatar)) }
                 .build()
             builder.setStyle(
                 Notification.CallStyle.forIncomingCall(caller, decline, accept)
-                    .setIsVideo(video),
+                    .setIsVideo(video && !p.hide),
             )
         } else {
             builder
@@ -286,7 +300,8 @@ class NativePush : BroadcastReceiver() {
         val manager = context.getSystemService(NotificationManager::class.java)
         val channel = if (n.moment) "moments" else "messages"
         ensureChannel(manager, channel)
-        val avatar = p.avatar?.let { decode(it) }
+        val avatar = if (p.hide) null else p.avatar?.let { decode(it) }
+        val title = if (p.hide) "August" else p.name
         val open = PendingIntent.getActivity(
             context,
             0,
@@ -303,7 +318,7 @@ class NativePush : BroadcastReceiver() {
         builder
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(n.color)
-            .setContentTitle(p.name)
+            .setContentTitle(title)
             .setContentText(n.text)
             .setCategory(if (n.moment) Notification.CATEGORY_SOCIAL else Notification.CATEGORY_MESSAGE)
             .setWhen(System.currentTimeMillis())
@@ -311,8 +326,9 @@ class NativePush : BroadcastReceiver() {
             .setAutoCancel(true)
             .setContentIntent(open)
         if (avatar != null) builder.setLargeIcon(avatar)
-        if (n.moment) {
+        if (n.moment || p.hide) {
             builder.setStyle(Notification.BigTextStyle().bigText(n.text))
+            if (!n.moment) replyAndRead(context, builder)
         } else {
             builder.setStyle(conversation(p.name, avatar, stack))
             replyAndRead(context, builder)
@@ -415,6 +431,9 @@ object PushProfile {
         val preview: Boolean,
         val avatar: String?,
         val moments: JSONObject,
+        /// Notifications on at all; and hidden ("August · New message").
+        val notify: Boolean,
+        val hide: Boolean,
     )
 
     private const val PREFS = "august_push"
@@ -464,6 +483,8 @@ object PushProfile {
         preview = j.optBoolean("preview", true),
         avatar = j.optString("avatar").takeIf { it.isNotEmpty() && it != "null" },
         moments = j.optJSONObject("moments") ?: JSONObject(),
+        notify = j.optBoolean("notify", true),
+        hide = j.optBoolean("hide", false),
     )
 }
 

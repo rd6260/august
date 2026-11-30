@@ -131,6 +131,42 @@ void main() {
     expect(n!.body, 'New message');
   });
 
+  test(
+    'notifications off: nothing shows, but it still counts as come',
+    () async {
+      store.settings = store.settings.copyWith(notifications: false);
+      final arrived = <String>[];
+      final n = await Push.describe(
+        {'kind': 'msg', 'body': await seal(const TextBody('hi'))},
+        vault: mine,
+        store: store,
+        arrived: (m) => arrived.add(m.id),
+      );
+      expect(n, isNull);
+      // Still told delivered.
+      expect(arrived, ['m']);
+    },
+  );
+
+  test('hidden: "August · New message", whoever and whatever', () async {
+    store.settings = store.settings.copyWith(hideContent: true);
+    for (final body in [
+      const TextBody('the secret'),
+      const MomentBody(VMoment.kiss),
+      const PhotoBody([Media(id: 'p', art: 0)], caption: 'us'),
+    ]) {
+      final n = await Push.describe(
+        {'kind': 'msg', 'body': await seal(body)},
+        vault: mine,
+        store: store,
+      );
+      expect(n!.title, 'August');
+      expect(n.body, 'New message');
+      // Not on the moments' louder channel either.
+      expect(n.moment, isFalse);
+    }
+  });
+
   test('a message says which one came, for its "delivered"', () async {
     final arrived = <String>[];
     await Push.describe(

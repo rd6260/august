@@ -117,4 +117,50 @@ void main() {
     await t.pumpWidget(const SizedBox.shrink());
     await t.pump(const Duration(seconds: 5));
   });
+
+  testWidgets('notifications can be turned off, or hidden', (t) async {
+    t.view.physicalSize = const Size(1170, 2532);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    c
+        .read(sessionProvider.notifier)
+        .set(c.read(sessionProvider).copyWith(locked: false));
+    await t.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: const AugustApp(initialRoute: Routes.settings),
+      ),
+    );
+    await t.pump(const Duration(milliseconds: 600));
+    unawaited(
+      pushPage<void>(
+        t.element(find.byType(Scrollable).first),
+        (_) => const NotificationsPage(),
+      ),
+    );
+    for (var i = 0; i < 14; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    Finder toggle(String title) => find.descendant(
+      of: find.ancestor(of: find.text(title), matching: find.byType(Row)).first,
+      matching: find.byType(VSwitch),
+    );
+    final s = () => c.read(settingsProvider);
+    expect(s().notifications, isTrue);
+    expect(s().hideContent, isFalse);
+
+    await t.tap(toggle('Hide name and message'));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(s().hideContent, isTrue);
+    // Hidden says nothing of the text: that switch is off and out of reach.
+    expect(t.widget<VSwitch>(toggle('Show message text')).value, isFalse);
+
+    await t.tap(toggle('Allow notifications'));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(s().notifications, isFalse);
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pump(const Duration(seconds: 5));
+  });
 }
