@@ -19,7 +19,9 @@ import '../common/strokes.dart';
 import 'board_page.dart';
 import 'paper.dart';
 
-/// A bottom sheet over the board: glass, top border, handle.
+/// A sheet over the board, as the chat's plus menu: a floating card of
+/// frosted glass (the board blurred through it) over a light dim, handle,
+/// no outlines.
 class _BoardSheet extends StatelessWidget {
   const _BoardSheet({required this.child});
 
@@ -32,23 +34,22 @@ class _BoardSheet extends StatelessWidget {
         Positioned.fill(
           child: GestureDetector(
             onTap: () => Navigator.of(context).pop(),
-            child: ColoredBox(color: VPalette.of(context).popupScrim),
+            child: ColoredBox(
+              color: VPalette.of(context).popupScrim.withValues(alpha: 0.25),
+            ),
           ),
         ),
         Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: VGlass(
-            radius: 28,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            tint: VPalette.of(context).glassSheet,
-            blur: 14,
-            border: false,
-            child: SafeArea(
-              top: false,
+          left: 10,
+          right: 10,
+          bottom: MediaQuery.paddingOf(context).bottom + 10,
+          child: VClearGlass(
+            radius: 32,
+            child: MediaQuery.removePadding(
+              context: context,
+              removeBottom: true,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 22),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -538,10 +539,10 @@ class LassoBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return VGlass(
+    final ink = VInk.of(context);
+    // The chat's clear glass: frosted, no outline, soft dividers.
+    return VClearGlass(
       radius: 999,
-      tint: VPalette.of(context).glassSheet,
-      blur: 14,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -552,7 +553,12 @@ class LassoBar extends StatelessWidget {
             ('sticker', VIcon.sticker, 'Sticker'),
             ('delete', VIcon.trash, 'Delete'),
           ].indexed) ...[
-            if (i > 0) Container(width: 1, height: 52, color: VInk.of(context)),
+            if (i > 0)
+              Container(
+                width: 1,
+                height: 34,
+                color: ink.withValues(alpha: 0.12),
+              ),
             Semantics(
               button: true,
               label: label,
@@ -571,7 +577,13 @@ class LassoBar extends StatelessWidget {
                     children: [
                       VIconView(icon, size: 20),
                       const SizedBox(height: 4),
-                      Text(label, style: VText.inter(11, weight: 500)),
+                      Text(
+                        label,
+                        style: VText.inter(
+                          11,
+                          weight: 500,
+                        ).copyWith(color: ink.withValues(alpha: 0.8)),
+                      ),
                     ],
                   ),
                 ),

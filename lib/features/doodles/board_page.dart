@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/icons/v_icons.dart';
 import '../../core/theme/v_colors.dart';
-import '../../core/theme/v_palette.dart';
 import '../../core/theme/v_text.dart';
 import '../../core/widgets/v_buttons.dart';
 import '../../core/widgets/v_glass.dart';
@@ -788,10 +787,9 @@ class _GlassButton extends StatelessWidget {
     label: label,
     child: VTappable(
       onTap: onTap,
-      child: VGlass(
+      // The chat's clear glass: frosted, no outline.
+      child: VClearGlass(
         radius: 20,
-        tint: VPalette.of(context).glassSheet,
-        blur: 14,
         child: SizedBox.square(
           dimension: 40,
           child: Center(
@@ -846,10 +844,10 @@ class _Dock extends StatelessWidget {
     final ink = VInk.of(context);
     final paper = VInk.surfaceOf(context);
     final dir = vertical ? Axis.vertical : Axis.horizontal;
-    return VGlass(
+    // The chat's clear glass, as its plus menu: frosted, no outline; the
+    // pen in hand lifts out of it, filled.
+    return VClearGlass(
       radius: 32,
-      tint: VPalette.of(context).glassSheet,
-      blur: 18,
       child: SizedBox(
         height: vertical ? null : 64,
         width: vertical ? 64 : null,
@@ -895,7 +893,7 @@ class _Dock extends StatelessWidget {
             Container(
               width: vertical ? 30 : 1,
               height: vertical ? 1 : 30,
-              color: ink,
+              color: ink.withValues(alpha: 0.15),
               margin: EdgeInsets.symmetric(
                 horizontal: vertical ? 0 : 5,
                 vertical: vertical ? 5 : 0,
@@ -914,7 +912,10 @@ class _Dock extends StatelessWidget {
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(color: paper, spreadRadius: 2),
-                      BoxShadow(color: ink, spreadRadius: 3),
+                      BoxShadow(
+                        color: ink.withValues(alpha: 0.3),
+                        spreadRadius: 3,
+                      ),
                     ],
                   ),
                 ),
