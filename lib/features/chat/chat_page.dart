@@ -594,6 +594,9 @@ class ChatPageState extends ConsumerState<ChatPage> {
                 : (video) => hooks.call(context, ref, video: video),
           ),
         ),
+        // The banners come and go mid-stack: what's after them is keyed, or
+        // it would be rebuilt as they do, the composer (and what's typed in
+        // it) among it.
         if (!online)
           Positioned(
             left: 16,
@@ -609,6 +612,7 @@ class ChatPageState extends ConsumerState<ChatPage> {
             child: const UpdateCard(closable: true),
           ),
         Positioned(
+          key: const ValueKey('jump'),
           right: 16,
           bottom: 0,
           child: _Lift(
@@ -632,6 +636,9 @@ class ChatPageState extends ConsumerState<ChatPage> {
           ),
         ),
         Positioned(
+          // A new one for the decoy chat and back: neither's text is
+          // carried into the other.
+          key: ValueKey(session.decoy ? 'decoy composer' : 'composer'),
           left: 12,
           right: 12,
           bottom: 0,

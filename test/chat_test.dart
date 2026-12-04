@@ -9,6 +9,7 @@ import 'package:august/data/models.dart';
 import 'package:august/data/providers.dart';
 import 'package:august/data/repositories.dart';
 import 'package:august/features/chat/chat_page.dart';
+import 'package:august/features/chat/composer.dart';
 import 'package:august/features/moments/moment_flight.dart';
 import 'package:august/mock/mock_repositories.dart';
 
@@ -309,6 +310,26 @@ void main() {
     await settle(tester);
     expect(find.text('Say hi to Neha'), findsOneWidget);
     expect(find.text('that was the best call omg'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('what is typed stays when the connection drops and comes back', (
+    tester,
+  ) async {
+    final c = await open(tester);
+    await tester.enterText(find.byType(EditableText), 'half a thought');
+    await settle(tester);
+    // The same composer all along: not rebuilt as the banner comes and
+    // goes, so the text and the keyboard stay as they were.
+    final composer = tester.state<ComposerState>(find.byType(Composer));
+    c.read(onlineProvider.notifier).set(false);
+    await settle(tester);
+    expect(find.text('half a thought'), findsOneWidget);
+    c.read(onlineProvider.notifier).set(true);
+    await settle(tester);
+    expect(find.text('half a thought'), findsOneWidget);
+    expect(tester.state<ComposerState>(find.byType(Composer)), same(composer));
+    expect(tester.takeException(), isNull);
     await close(tester);
   });
 }
