@@ -515,7 +515,7 @@ class CallBody extends Body {
 }
 
 /// The kinds of system row in the chat (B11).
-enum SystemKind { theme, wallpaper, paired, doodle }
+enum SystemKind { theme, wallpaper, paired, doodle, together }
 
 /// A reminder for both of you: [title], an optional [note], and when
 /// ([at]). Sent, it's a card in the chat on both phones, and each phone

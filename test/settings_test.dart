@@ -19,7 +19,9 @@ void main() {
     }
   }
 
-  testWidgets('Together since: saved for both', (t) async {
+  testWidgets('Together since: saved for both, and said in the chat', (
+    t,
+  ) async {
     t.view.physicalSize = const Size(1170, 2532);
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
@@ -46,6 +48,10 @@ void main() {
       c.read(togetherProvider),
       DateTime(since.year, since.month, since.day),
     );
+    final note = c.read(messagesProvider).last.body;
+    expect(note, isA<SystemBody>());
+    expect((note as SystemBody).kind, SystemKind.together);
+    expect(note.text, startsWith('You set the day you got together to '));
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox.shrink());
     await t.pump(const Duration(seconds: 5));

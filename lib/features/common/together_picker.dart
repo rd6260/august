@@ -5,6 +5,7 @@ import '../../core/theme/v_text.dart';
 import '../../core/widgets/v_buttons.dart';
 import '../../core/widgets/v_glass.dart';
 import '../../core/widgets/v_ink.dart';
+import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../data/together.dart';
 
@@ -87,4 +88,16 @@ Future<void> editTogether(BuildContext context, WidgetRef ref) async {
   );
   if (pick == null) return;
   ref.read(togetherProvider.notifier).set(pick.day);
+  if (pick.day == set) return;
+  // In the chat, as a theme change is: "You changed …", by name on theirs.
+  ref
+      .read(messagesProvider.notifier)
+      .send(
+        SystemBody(
+          SystemKind.together,
+          pick.day == null
+              ? 'You set your days together to count from the day you paired'
+              : 'You set the day you got together to ${togetherDate(pick.day!)}',
+        ),
+      );
 }
