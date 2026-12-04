@@ -472,8 +472,7 @@ abstract final class Push {
       },
       StickerBody() => 'Sticker',
       // Their "You changed the wallpaper" is theirs: by name here.
-      SystemBody(:final text) =>
-        text.startsWith('You ') ? '$name ${text.substring(4)}' : text,
+      SystemBody(:final text) => theirNote(text, name),
       _ => 'New message',
     };
   }

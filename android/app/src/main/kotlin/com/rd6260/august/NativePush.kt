@@ -298,12 +298,20 @@ class NativePush : BroadcastReceiver() {
                 else -> "🖼 Meme"
             }
             "sticker" -> "Sticker"
-            "system" -> body.optString("text").let {
-                // Their "You changed the wallpaper" is theirs: by name here.
-                if (it.startsWith("You ")) "$name ${it.substring(4)}" else it
-            }
+            "system" -> theirNote(body.optString("text"), name)
             else -> "New message"
         }
+    }
+
+    /// Their "You changed the wallpaper" by name here, and what's theirs
+    /// as theirs: "You changed your name to …" is "Rohan changed their
+    /// name to …". As theirNote in lib/data/models.dart.
+    private fun theirNote(text: String, name: String): String {
+        for (verb in listOf("changed", "removed")) {
+            val mine = "You $verb your "
+            if (text.startsWith(mine)) return "$name $verb their ${text.substring(mine.length)}"
+        }
+        return if (text.startsWith("You ")) "$name ${text.substring(4)}" else text
     }
 
     private fun show(

@@ -831,8 +831,10 @@ class NeonChatRepository implements ChatRepository {
         : x.copyWith(transfer: Transfer.cloudDownloading, progress: 0);
     return m.copyWith(
       body: switch (m.body) {
-        SystemBody(:final kind, :final text) when text.startsWith('You ') =>
-          SystemBody(kind, '$name ${text.substring(4)}'),
+        SystemBody(:final kind, :final text) => SystemBody(
+          kind,
+          theirNote(text, name),
+        ),
         PhotoBody(:final photos, :final caption) => PhotoBody([
           for (final p in photos) waiting(p),
         ], caption: caption),

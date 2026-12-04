@@ -19,6 +19,47 @@ void main() {
     }
   }
 
+  testWidgets('a new name is said in the chat; the same name says nothing', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(1170, 2532);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    c
+        .read(sessionProvider.notifier)
+        .set(c.read(sessionProvider).copyWith(locked: false));
+    await t.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: const AugustApp(initialRoute: Routes.settings),
+      ),
+    );
+    await frames(t);
+    Future<void> rename(String to) async {
+      await t.tap(find.text('Your name and picture'));
+      await frames(t);
+      await t.tap(find.text('Change name'));
+      await frames(t);
+      await t.enterText(find.byType(EditableText), to);
+      await t.tap(find.text('Save'));
+      await frames(t);
+    }
+
+    final count = c.read(messagesProvider).length;
+    await rename('Ro');
+    expect(c.read(pairingProvider).me.name, 'Ro');
+    final note = c.read(messagesProvider).last.body as SystemBody;
+    expect(note.kind, SystemKind.name);
+    expect(note.text, 'You changed your name to Ro');
+    await rename('Ro');
+    expect(c.read(messagesProvider).length, count + 1);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pump(const Duration(seconds: 5));
+  });
+
   testWidgets('Together since: saved for both, and said in the chat', (
     t,
   ) async {

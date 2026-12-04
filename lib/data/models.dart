@@ -515,7 +515,7 @@ class CallBody extends Body {
 }
 
 /// The kinds of system row in the chat (B11).
-enum SystemKind { theme, wallpaper, paired, doodle, together }
+enum SystemKind { theme, wallpaper, paired, doodle, together, name, photo }
 
 /// A reminder for both of you: [title], an optional [note], and when
 /// ([at]). Sent, it's a card in the chat on both phones, and each phone
@@ -544,6 +544,20 @@ class SystemBody extends Body {
   const SystemBody(this.kind, this.text);
   final SystemKind kind;
   final String text;
+}
+
+/// A system note your person's phone wrote ("You changed the theme to …"),
+/// in this phone's words: by [name], and what's theirs as theirs ("You
+/// changed your name to …" is "Rohan changed their name to …"). The push
+/// handler (NativePush.kt) says it the same way.
+String theirNote(String text, String name) {
+  for (final verb in const ['changed', 'removed']) {
+    final mine = 'You $verb your ';
+    if (text.startsWith(mine)) {
+      return '$name $verb their ${text.substring(mine.length)}';
+    }
+  }
+  return text.startsWith('You ') ? '$name ${text.substring(4)}' : text;
 }
 
 /// A short summary of a message, for reply quotes (B2).

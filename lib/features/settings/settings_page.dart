@@ -67,17 +67,25 @@ class SettingsPage extends ConsumerWidget {
         // Picked, then fitted in the circle.
         final path = await pickProfilePhoto(context, source);
         if (path == null) return;
+        _say(ref, SystemKind.photo, 'You changed your profile picture');
         ref.read(pairingProvider.notifier).setPhoto(path);
         unawaited(
           ref.read(pairRepositoryProvider).setPhoto(path).catchError((_) {}),
         );
       case 'initial':
+        _say(ref, SystemKind.photo, 'You removed your profile picture');
         ref.read(pairingProvider.notifier).setPhoto(null);
         unawaited(
           ref.read(pairRepositoryProvider).setPhoto(null).catchError((_) {}),
         );
     }
   }
+
+  /// In the chat, as a theme change is: "You changed …", by name on
+  /// theirs. Sent before the change itself, so their phone still has your
+  /// old name to say it with.
+  static void _say(WidgetRef ref, SystemKind kind, String text) =>
+      ref.read(messagesProvider.notifier).send(SystemBody(kind, text));
 
   Future<void> _rename(BuildContext context, WidgetRef ref) async {
     final c = TextEditingController(text: ref.read(pairingProvider).me.name);
@@ -101,7 +109,9 @@ class SettingsPage extends ConsumerWidget {
       ),
     );
     c.dispose();
-    if (name != null && name.trim().isNotEmpty) {
+    final before = ref.read(pairingProvider).me.name;
+    if (name != null && name.trim().isNotEmpty && name.trim() != before) {
+      _say(ref, SystemKind.name, 'You changed your name to ${name.trim()}');
       ref.read(pairingProvider.notifier).rename(name.trim());
       unawaited(
         ref
