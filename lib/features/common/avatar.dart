@@ -7,6 +7,7 @@ import '../../core/theme/v_text.dart';
 import '../../core/widgets/v_ink.dart';
 import '../../core/widgets/v_surface.dart';
 import '../../data/models.dart';
+import 'person_photo.dart';
 
 /// A person's picture, or their initial, in a circle (A8): yours filled
 /// with ink, your partner's outlined, with an optional online dot.
@@ -28,15 +29,13 @@ class Avatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final ink = VInk.of(context);
     final paper = VInk.surfaceOf(context);
-    final photo = person.photo;
-    final hasPhoto =
-        photo != null && !photo.startsWith('mock:') && File(photo).existsSync();
+    final photo = photoOf(person);
     return SizedBox.square(
       dimension: size,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          if (hasPhoto)
+          if (photo != null)
             Positioned.fill(
               child: DecoratedBox(
                 decoration: BoxDecoration(

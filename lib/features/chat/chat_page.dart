@@ -18,6 +18,7 @@ import '../../net/updater.dart';
 import '../settings/update.dart';
 import '../../mock/mock_data.dart';
 import '../common/avatar.dart';
+import '../common/person_photo.dart';
 import '../common/last_seen.dart';
 import '../common/parts.dart';
 import '../common/toast.dart';
@@ -769,9 +770,19 @@ class _Header extends StatelessWidget {
     };
     return Row(
       children: [
-        Avatar(
-          partner,
-          online: presence == Presence.online || presence == Presence.typing,
+        // Their picture full screen, when there's one.
+        Semantics(
+          button: photoOf(partner) != null,
+          label: photoOf(partner) == null ? null : '${partner.name}’s picture',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => openPersonPhoto(context, partner),
+            child: Avatar(
+              partner,
+              online:
+                  presence == Presence.online || presence == Presence.typing,
+            ),
+          ),
         ),
         const SizedBox(width: 12),
         Expanded(
