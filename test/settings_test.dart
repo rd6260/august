@@ -19,6 +19,38 @@ void main() {
     }
   }
 
+  testWidgets('Together since: saved for both', (t) async {
+    t.view.physicalSize = const Size(1170, 2532);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    c
+        .read(sessionProvider.notifier)
+        .set(c.read(sessionProvider).copyWith(locked: false));
+    await t.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: const AugustApp(initialRoute: Routes.settings),
+      ),
+    );
+    await frames(t);
+    expect(c.read(togetherProvider), isNull);
+    await t.tap(find.text('Together since'));
+    await frames(t);
+    // From the day you paired, as it opens.
+    await t.tap(find.text('Save'));
+    await frames(t);
+    final since = c.read(pairingProvider).since;
+    expect(
+      c.read(togetherProvider),
+      DateTime(since.year, since.month, since.day),
+    );
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pump(const Duration(seconds: 5));
+  });
+
   testWidgets('clear photos, set lock after, read About, then unpair', (
     t,
   ) async {

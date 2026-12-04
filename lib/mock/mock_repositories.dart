@@ -160,6 +160,9 @@ class MockChatRepository implements ChatRepository {
   void shareDoodle(DoodleOp op) {}
 
   @override
+  void shareTogether() {}
+
+  @override
   void wakeWidget() {}
 
   @override

@@ -89,9 +89,13 @@ void main() {
       ..myName = 'Rohan'
       ..partner = const Member(id: 'x', name: 'Shruti', pubkey: 'k')
       ..settings = s.settings.copyWith(hideContent: true)
+      ..together = DateTime(2023, 2, 14)
+      ..togetherUnsent = true
       ..unseen = const ['a', 'b'];
     await s.flush();
     final again = await open();
+    expect(again.together, DateTime(2023, 2, 14));
+    expect(again.togetherUnsent, isTrue);
     expect(again.myName, 'Rohan');
     expect(again.partner?.name, 'Shruti');
     expect(again.settings.hideContent, isTrue);

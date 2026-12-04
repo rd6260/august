@@ -10,11 +10,13 @@ import '../data/providers.dart';
 import '../features/doodles/doodles_page.dart';
 import '../platform/data_home.dart';
 import '../platform/doodle_widget.dart';
+import '../platform/together_widget.dart';
 import 'router.dart';
 
-/// Keeps the home screen widget in step while August is open: redraws it
-/// when the picked doodle, the pick or the theme changes, tells the server
-/// whether this phone has a widget, and opens the board when it's tapped.
+/// Keeps the home screen widgets in step while August is open: redraws the
+/// doodle one when the picked doodle, the pick or the theme changes, tells
+/// the server whether this phone has one, and opens the board when it's
+/// tapped; hands "Time together" its day (and the theme).
 class DoodleWidgetSync {
   DoodleWidgetSync(this.ref, this.router);
 
@@ -29,13 +31,27 @@ class DoodleWidgetSync {
     if (!DoodleWidget.supported) return;
     _subs
       ..add(ref.listenManual(widgetDoodleProvider, (_, _) => _soon()))
-      ..add(ref.listenManual(chatThemeProvider, (_, _) => _soon()))
+      ..add(
+        ref.listenManual(chatThemeProvider, (_, _) {
+          _soon();
+          _together();
+        }),
+      )
       ..add(
         ref.listenManual<Doodle?>(_pinnedDoodle, (a, b) {
           if (!identical(a, b)) _soon();
         }),
       );
     _soon();
+    _subs
+      ..add(ref.listenManual(togetherSinceProvider, (_, _) => _together()))
+      ..add(
+        ref.listenManual(
+          sessionProvider.select((s) => s.paired),
+          (_, _) => _together(),
+        ),
+      );
+    _together();
     unawaited(placed());
     try {
       _open(await HomeWidget.initiallyLaunchedFromHomeWidget());
@@ -87,6 +103,16 @@ class DoodleWidgetSync {
       }
     });
   }
+
+  /// "Time together": the day it counts from, on the theme's ink.
+  void _together() => unawaited(
+    TogetherWidget.show(
+      since: ref.read(sessionProvider).paired
+          ? ref.read(togetherSinceProvider)
+          : null,
+      light: ref.read(chatThemeProvider).isLight,
+    ),
+  );
 
   void _open(Uri? uri) {
     if (uri == null || uri.host != DoodleWidget.host) return;

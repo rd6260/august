@@ -3,4 +3,7 @@
     <string name="doodle_widget_name">Our doodle</string>
     <string name="doodle_widget_description">The doodle you both picked, as either of you draws on it</string>
     <string name="doodle_widget_empty">In August, long-press a doodle and pick “Show on home screen”</string>
+    <string name="together_widget_name">Time together</string>
+    <string name="together_widget_description">How many days you two have been together</string>
+    <string name="together_widget_empty">Pair in August to start counting</string>
 </resources>

@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/together.dart';
 import '../../core/icons/v_icons.dart';
 import '../../core/theme/v_colors.dart';
 import '../../core/theme/v_palette.dart';
@@ -22,15 +23,8 @@ final statsProvider = Provider<Stats>((ref) {
 });
 
 /// Days since you paired, counting today.
-int _together(DateTime since) {
-  final now = DateTime.now();
-  return DateTime(
-        now.year,
-        now.month,
-        now.day,
-      ).difference(DateTime(since.year, since.month, since.day)).inDays +
-      1;
-}
+/// Days together, the first being day 1 (the day you set, or paired).
+int _together(DateTime since) => daysTogether(since);
 
 /// Space's "Us" card: the streak, today, and days together; it opens the
 /// rest.
@@ -40,7 +34,7 @@ class UsCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(statsProvider);
-    final since = ref.watch(pairingProvider.select((p) => p.since));
+    final since = ref.watch(togetherSinceProvider);
     final ink = VInk.of(context);
     return VGlass(
       radius: 22,
@@ -201,7 +195,7 @@ class StatsPage extends ConsumerWidget {
       ),
       _Tile(
         label: 'Days together',
-        value: '${_together(pairing.since)}',
+        value: '${_together(ref.watch(togetherSinceProvider))}',
         sub: 'Talked on ${s.daysTalked}',
       ),
       _Tile(

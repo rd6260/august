@@ -441,6 +441,49 @@ class ChatThemeNotifier extends Notifier<ChatTheme> {
   void set(ChatTheme theme) => state = theme;
 }
 
+// Time together.
+
+/// The day you two got together, set by either of you (asked when making
+/// the pair invite, changed in Settings) and the same on both phones; null
+/// when nobody has said, and the day you paired counts instead
+/// ([togetherSinceProvider]).
+final togetherProvider = NotifierProvider<TogetherNotifier, DateTime?>(
+  TogetherNotifier.new,
+);
+
+class TogetherNotifier extends Notifier<DateTime?> {
+  @override
+  DateTime? build() => null;
+
+  /// You set it here (null: back to the day you paired): kept, and sent to
+  /// your person (now, or once you're paired).
+  void set(DateTime? day) {
+    state = _day(day);
+    keep(state, sent: false);
+    ref.read(chatRepositoryProvider).shareTogether();
+  }
+
+  /// Your person set it.
+  void applyRemote(DateTime? day) {
+    state = _day(day);
+    keep(state, sent: true);
+  }
+
+  /// Keeps [day] on this phone; [sent] once your person has it (Neon).
+  void keep(DateTime? day, {required bool sent}) {}
+
+  static DateTime? _day(DateTime? d) =>
+      d == null ? null : DateTime(d.year, d.month, d.day);
+}
+
+/// The day time together counts from: the one you set, or the day you
+/// paired.
+final togetherSinceProvider = Provider<DateTime>(
+  (ref) =>
+      ref.watch(togetherProvider) ??
+      ref.watch(pairingProvider.select((p) => p.since)),
+);
+
 // Session: pairing, lock and decoy.
 
 final sessionProvider = NotifierProvider<SessionNotifier, Session>(
@@ -737,6 +780,8 @@ class MessagesNotifier extends Notifier<List<Message>> {
             );
       case ThemeChanged(:final theme):
         ref.read(chatThemeProvider.notifier).set(theme);
+      case TogetherChanged(:final day):
+        ref.read(togetherProvider.notifier).applyRemote(day);
       case OnlineChanged(:final online):
         ref.read(onlineProvider.notifier).set(online);
       case Unpaired():

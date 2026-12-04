@@ -148,6 +148,13 @@ class ThemeChanged extends ChatEvent {
   final ChatTheme theme;
 }
 
+/// The partner set the day you got together (null: back to the day you
+/// paired).
+class TogetherChanged extends ChatEvent {
+  const TogetherChanged(this.day);
+  final DateTime? day;
+}
+
 /// The server came or went (C44's banner).
 class OnlineChanged extends ChatEvent {
   const OnlineChanged(this.online);
@@ -184,6 +191,10 @@ abstract interface class ChatRepository {
 
   /// You changed a doodle board.
   void shareDoodle(DoodleOp op);
+
+  /// The day you got together changed here: send it to your person, now
+  /// or once you're paired (it's set before the pair invite).
+  void shareTogether();
 
   /// The widget's doodle changed here: wake the partner's phone to redraw
   /// its widget (it bunches calls itself).

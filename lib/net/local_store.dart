@@ -48,6 +48,14 @@ class LocalStore {
   /// The doodle on the home screen widget (shared by both phones).
   String? widgetDoodle;
 
+  /// The day you got together (shared by both phones), a date alone; null
+  /// when nobody has said (the day you paired counts).
+  DateTime? together;
+
+  /// [together] changed here and your person doesn't have it yet (set
+  /// before pairing, say): sent once the chat is connected.
+  bool togetherUnsent = false;
+
   /// The sticker library (null until first saved: August starts it empty).
   List<StickerPack>? stickers;
 
@@ -130,6 +138,9 @@ class LocalStore {
         _doodle((d as Map).cast<String, Object?>()),
     ];
     widgetDoodle = j['widgetDoodle'] as String?;
+    final day = j['together'] as String?;
+    together = day == null ? null : DateTime.parse(day);
+    togetherUnsent = (j['togetherUnsent'] as bool?) ?? false;
     unseen = [for (final id in (j['unseen'] as List?) ?? const []) '$id'];
     recentStickers = [
       for (final raw in (j['recentStickers'] as List?) ?? const [])
@@ -164,6 +175,8 @@ class LocalStore {
     'stickers': stickers,
     'doodles': doodles,
     'widgetDoodle': widgetDoodle,
+    'together': together,
+    'togetherUnsent': togetherUnsent,
     'unseen': unseen,
     'recentStickers': recentStickers,
     'recentReactions': recentReactions,
@@ -214,6 +227,11 @@ class LocalStore {
         },
     ],
     'widgetDoodle' => widgetDoodle,
+    'together' => switch (together) {
+      final d? => TogetherEnvelope.togetherDay(d),
+      null => null,
+    },
+    'togetherUnsent' => togetherUnsent,
     'unseen' => unseen,
     'recentStickers' => [
       for (final s in recentStickers)
@@ -343,6 +361,8 @@ class LocalStore {
   Future<void> clear() async {
     partner = null;
     since = null;
+    together = null;
+    togetherUnsent = false;
     securityCode = const [];
     messages = const [];
     await flush();

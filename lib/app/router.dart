@@ -67,6 +67,11 @@ GoRouter buildRouter({
           ),
         ),
         GoRoute(
+          path: 'together',
+          pageBuilder: (context, state) =>
+              fadePage(state, const TogetherStepPage()),
+        ),
+        GoRoute(
           path: 'pair',
           pageBuilder: (context, state) =>
               fadePage(state, const CreatePairPage()),

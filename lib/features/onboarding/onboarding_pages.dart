@@ -28,6 +28,7 @@ import '../common/dot_loader.dart';
 import '../common/keypad.dart';
 import '../common/overlay.dart';
 import '../common/parts.dart';
+import '../common/together_picker.dart';
 import '../common/toast.dart';
 import '../../platform/data_home.dart';
 import '../dev/dev_pages.dart';
@@ -39,6 +40,7 @@ abstract final class OnboardingRoutes {
   static const welcome = '/welcome';
   static const name = '/welcome/name';
   static const notifications = '/welcome/notifications';
+  static const together = '/welcome/together';
   static const pair = '/welcome/pair';
   static const join = '/welcome/join';
   static const scan = '/welcome/scan';
@@ -183,10 +185,12 @@ class _NamePageState extends ConsumerState<NamePage> {
     final initial = _name.text.isEmpty ? '?' : _name.text[0].toUpperCase();
     return StepPage(
       back: 'Back',
-      eyebrow: 'Step 1 of 3',
+      // Making the invite takes a step more: the day you got together.
+      eyebrow: 'Step 1 of ${widget.join ? 3 : 4}',
       title: "What's your name?",
       body: 'Only your person sees it.',
       step: 0,
+      steps: widget.join ? 3 : 4,
       content: [
         const SizedBox(height: 22),
         Text('NAME', style: VText.eyebrow),
@@ -288,11 +292,12 @@ class _NotificationsStepPageState extends ConsumerState<NotificationsStepPage> {
   @override
   Widget build(BuildContext context) {
     void next() => context.push(
-      widget.join ? OnboardingRoutes.join : OnboardingRoutes.pair,
+      widget.join ? OnboardingRoutes.join : OnboardingRoutes.together,
     );
     return StepPage(
       back: 'Back',
-      eyebrow: 'Step 2 of 3',
+      eyebrow: 'Step 2 of ${widget.join ? 3 : 4}',
+      steps: widget.join ? 3 : 4,
       title: 'Notifications',
       body:
           'So you know the moment your person writes, pokes or calls, even '
@@ -341,6 +346,47 @@ class _NotificationsStepPageState extends ConsumerState<NotificationsStepPage> {
           VButton.primary('Continue', onPressed: next)
         else
           VButton.ghost('Continue', onPressed: next),
+      ],
+    );
+  }
+}
+
+/// Making the invite: the day you two got together, for "Time together"
+/// (the widget, and the Us card). Optional: skipped, the day you pair
+/// counts. Your person gets it once you're paired.
+class TogetherStepPage extends ConsumerStatefulWidget {
+  const TogetherStepPage({super.key});
+
+  @override
+  ConsumerState<TogetherStepPage> createState() => _TogetherStepPageState();
+}
+
+class _TogetherStepPageState extends ConsumerState<TogetherStepPage> {
+  late var _day = ref.read(togetherProvider) ?? DateTime.now();
+
+  void _next({required bool keep}) {
+    ref.read(togetherProvider.notifier).set(keep ? _day : null);
+    unawaited(context.push(OnboardingRoutes.pair));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StepPage(
+      back: 'Back',
+      eyebrow: 'Step 3 of 4',
+      title: 'Together since',
+      body:
+          'When did you two get together? August counts your days from it. '
+          'You can change it later in Settings.',
+      step: 2,
+      steps: 4,
+      content: [
+        const SizedBox(height: 18),
+        TogetherPicker(day: _day, onChanged: (d) => setState(() => _day = d)),
+      ],
+      bottom: [
+        VButton.primary('Continue', onPressed: () => _next(keep: true)),
+        VButton.ghost('Skip', onPressed: () => _next(keep: false)),
       ],
     );
   }
@@ -498,7 +544,7 @@ class _CreatePairPageState extends ConsumerState<CreatePairPage> {
     final code = _code ?? '······';
     return StepPage(
       back: 'Back',
-      eyebrow: 'Step 3 of 3',
+      eyebrow: 'Step 4 of 4',
       title: 'Pair with your person',
       body: 'Show them this code, or send it. It works once.',
       content: [

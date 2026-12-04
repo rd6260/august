@@ -37,6 +37,9 @@ sealed class Envelope {
       blob: j['blob'] as String?,
       blobKey: j['k'] as String?,
     ),
+    'together' => TogetherEnvelope(
+      j['day'] == null ? null : DateTime.parse(j['day'] as String),
+    ),
     _ => null,
   };
 }
@@ -158,6 +161,25 @@ class ThemeEnvelope extends Envelope {
     'blob': ?blob,
     'k': ?blobKey,
   };
+}
+
+/// The day you got together, last write wins (null: the day you paired).
+/// A date alone ("2023-02-14"), the same wherever either phone is.
+class TogetherEnvelope extends Envelope {
+  const TogetherEnvelope(this.day);
+  final DateTime? day;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'type': 'together',
+    'day': day == null ? null : togetherDay(day!),
+  };
+
+  /// "2023-02-14".
+  static String togetherDay(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
 }
 
 /// Message ↔ JSON. `fromMe` is not sent: it is always the sender's, and

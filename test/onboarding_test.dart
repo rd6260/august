@@ -44,7 +44,7 @@ void main() {
     await t.pump(const Duration(seconds: 6));
   }
 
-  testWidgets('a new phone: welcome, name, notifications, pair, chat', (
+  testWidgets('a new phone: welcome, name, notifications, together, pair', (
     t,
   ) async {
     final c = await open(t);
@@ -60,6 +60,19 @@ void main() {
     expect(find.text('Run in the background'), findsNothing);
     await t.tap(find.text('Continue'));
     await frames(t);
+    // Making the invite: the day you got together (today, as it opens).
+    expect(find.text('Together since'), findsOneWidget);
+    expect(
+      find.textContaining(RegExp('step 3 of 4', caseSensitive: false)),
+      findsOneWidget,
+    );
+    await t.tap(find.text('Continue'));
+    await frames(t);
+    final today = DateTime.now();
+    expect(
+      c.read(togetherProvider),
+      DateTime(today.year, today.month, today.day),
+    );
     expect(find.text(MockData.inviteCode), findsOneWidget);
     // Shruti joins.
     await frames(t, 4500);
@@ -69,6 +82,43 @@ void main() {
     await frames(t);
     expect(find.byType(ChatPage), findsOneWidget);
     expect(c.read(sessionProvider).paired, isTrue);
+    expect(t.takeException(), isNull);
+    await close(t);
+  });
+
+  testWidgets('the day you got together can be skipped', (t) async {
+    final c = await open(t);
+    await t.tap(find.text('Start'));
+    await frames(t);
+    await t.enterText(find.byType(EditableText), 'Rohan');
+    await frames(t, 100);
+    await t.tap(find.text('Continue'));
+    await frames(t);
+    await t.tap(find.text('Continue'));
+    await frames(t);
+    await t.tap(find.text('Skip'));
+    await frames(t);
+    expect(c.read(togetherProvider), isNull);
+    // The day you pair counts instead.
+    expect(c.read(togetherSinceProvider), c.read(pairingProvider).since);
+    expect(find.text(MockData.inviteCode), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await close(t);
+  });
+
+  testWidgets('joining asks no day: three steps', (t) async {
+    await open(t);
+    await t.tap(find.text('I have a code'));
+    await frames(t);
+    expect(
+      find.textContaining(RegExp('step 1 of 3', caseSensitive: false)),
+      findsOneWidget,
+    );
+    await t.tap(find.text('Continue'));
+    await frames(t);
+    await t.tap(find.text('Continue'));
+    await frames(t);
+    expect(find.text('Together since'), findsNothing);
     expect(t.takeException(), isNull);
     await close(t);
   });

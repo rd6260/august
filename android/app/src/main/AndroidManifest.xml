@@ -121,6 +121,21 @@
         <receiver
             android:name=".CallDecline"
             android:exported="false" />
+        <!-- The "Time together" widget: days together, counted here
+             (TogetherWidget.kt); a new day, or the clock moving, redraws it. -->
+        <receiver
+            android:name=".TogetherWidget"
+            android:exported="false"
+            android:label="@string/together_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/together_widget_info" />
+        </receiver>
         <receiver
             android:name=".DoodleWidget"
             android:exported="false"

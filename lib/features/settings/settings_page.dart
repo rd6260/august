@@ -15,6 +15,9 @@ import '../../core/widgets/v_progress.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../platform/data_home.dart';
+import '../../data/together.dart';
+import '../../platform/together_widget.dart';
+import '../common/together_picker.dart';
 import '../common/avatar.dart';
 import '../dev/dev_pages.dart';
 import '../common/choice_sheet.dart';
@@ -142,6 +145,7 @@ class SettingsPage extends ConsumerWidget {
       'Dec',
     ];
     final since = pairing.since;
+    final together = ref.watch(togetherSinceProvider);
 
     // Opened from Us's gear, over the tabs: back goes to Us.
     return VDetailPage(
@@ -164,6 +168,26 @@ class SettingsPage extends ConsumerWidget {
                   'Paired since ${since.day} ${months[since.month - 1]} ${since.year}',
               onTap: () => pushPage<void>(context, (_) => const PartnerPage()),
             ),
+          ],
+        ),
+        VListGroup(
+          children: [
+            // The same on both phones: either of you can change it.
+            VListRow(
+              title: 'Together since',
+              value: togetherDate(together),
+              subtitle: ref.watch(togetherProvider) == null
+                  ? 'The day you paired · tap to change'
+                  : togetherSpan(together),
+              onTap: () => editTogether(context, ref),
+            ),
+            if (TogetherWidget.supported)
+              const VListRow(
+                title: 'Time together widget',
+                subtitle: 'Your days together on the home screen',
+                value: 'Add',
+                onTap: TogetherWidget.add,
+              ),
           ],
         ),
         VListGroup(

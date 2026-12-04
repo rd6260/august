@@ -160,6 +160,9 @@ class NeonBackend {
       ..partner = p
       ..since = me.since ?? DateTime.now()
       ..securityCode = await securityCode(identity.publicKey, p.pubkey);
+    // The day you got together, if set here (before the invite): your
+    // person gets it once the chat connects.
+    if (store.together != null) store.togetherUnsent = true;
     if (me.member.name.isNotEmpty) store.myName = me.member.name;
     _channel = null;
     await store.flush();
@@ -197,6 +200,7 @@ class NeonBackend {
         return repo;
       }),
       chatThemeProvider.overrideWith(() => _StoredTheme(store)),
+      togetherProvider.overrideWith(() => _StoredTogether(store)),
       doodleRepositoryProvider.overrideWithValue(_StoredDoodles(store)),
       stickerRepositoryProvider.overrideWithValue(_StoredStickers(store)),
       reactionRepositoryProvider.overrideWithValue(_StoredReactions(store)),
@@ -236,6 +240,23 @@ class _StoredTheme extends ChatThemeNotifier {
     super.set(theme);
     _store
       ..theme = theme
+      ..changed();
+  }
+}
+
+/// The day you got together, kept with the conversation.
+class _StoredTogether extends TogetherNotifier {
+  _StoredTogether(this._store);
+  final LocalStore _store;
+
+  @override
+  DateTime? build() => _store.together;
+
+  @override
+  void keep(DateTime? day, {required bool sent}) {
+    _store
+      ..together = day
+      ..togetherUnsent = !sent
       ..changed();
   }
 }
@@ -580,6 +601,8 @@ class NeonChatRepository implements ChatRepository {
         );
         await _registerPush();
         await _catchUp();
+        // Set before pairing (or offline since): to your person now.
+        unawaited(_shareTogether());
         final done = Completer<void>();
         final live = await b.api.live();
         _socket = live;
@@ -722,6 +745,12 @@ class NeonChatRepository implements ChatRepository {
         case ThemeEnvelope(:final theme, :final blob, :final blobKey):
           // Taken (acked) only once its photo is here, else tried again.
           if (!await _themeArrived(theme, blob, blobKey)) _retry(m.id, ack);
+        case TogetherEnvelope(:final day):
+          b.store
+            ..together = day
+            ..togetherUnsent = false
+            ..changed();
+          _emit(TogetherChanged(day));
         case null:
           break;
       }
@@ -1136,6 +1165,25 @@ class NeonChatRepository implements ChatRepository {
   @override
   void shareDoodle(DoodleOp op) =>
       unawaited(_post(MailKind.doodle, DoodleEnvelope(op)));
+
+  @override
+  void shareTogether() => unawaited(_shareTogether());
+
+  /// Sends the day you got together, if your person doesn't have it yet;
+  /// left for the next connect if it can't go (not paired yet, offline).
+  Future<void> _shareTogether() async {
+    if (!b.store.togetherUnsent || !b.store.paired) return;
+    try {
+      // The coarse kind the server sees: shared settings, as the theme.
+      if (await _post(MailKind.theme, TogetherEnvelope(b.store.together))) {
+        b.store
+          ..togetherUnsent = false
+          ..changed();
+      }
+    } on Object {
+      // Next time.
+    }
+  }
 
   @override
   void wakeWidget() => unawaited(b.api.wake().catchError((Object _) {}));
