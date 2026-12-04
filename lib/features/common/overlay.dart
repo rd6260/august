@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 
 import '../../core/theme/v_colors.dart';
+import '../../core/widgets/v_glass.dart';
 import '../../core/widgets/v_motion_blur.dart';
 
 /// Puts the keyboard away for good: the field loses focus too, so closing
@@ -14,11 +15,16 @@ void dropKeyboard() => FocusManager.instance.primaryFocus?.unfocus(
 /// drawn on the chat (message actions, the poke picker, sheets): it fades
 /// in and rises a little on iOS's ease-out, and settles back on the way
 /// out. [fast] for a small menu that should be there the moment it's
-/// asked for (the + menu): quicker, with a shorter rise.
+/// asked for (the + menu): quicker, with a shorter rise. [glass] for a
+/// page of frosted glass (the + menu, the sticker tray): it isn't faded or
+/// motion-blurred as a whole, which would leave its glass unblurred till
+/// the end; its glass eases in itself ([VReveal]), and its dim with
+/// [VRevealFade].
 Future<T?> showOverlayPage<T>(
   BuildContext context,
   WidgetBuilder builder, {
   bool fast = false,
+  bool glass = false,
 }) {
   dropKeyboard();
   return Navigator.of(context, rootNavigator: true).push<T>(
@@ -34,6 +40,18 @@ Future<T?> showOverlayPage<T>(
           curve: fast ? Curves.easeOutCubic : Curves.easeOutQuart,
           reverseCurve: Curves.easeInCubic,
         );
+        final rise = SlideTransition(
+          position: Tween(
+            begin: Offset(0, fast ? 0.03 : 0.06),
+            end: Offset.zero,
+          ).animate(a),
+          child: ScaleTransition(
+            scale: Tween(begin: 0.985, end: 1.0).animate(a),
+            child: child,
+          ),
+        );
+        // Moves only (no layer the glass would have to blur through).
+        if (glass) return VReveal(animation: a, child: rise);
         return FadeTransition(
           opacity: a,
           child: SlideTransition(

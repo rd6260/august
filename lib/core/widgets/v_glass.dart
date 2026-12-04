@@ -88,17 +88,49 @@ class VGlass extends StatelessWidget {
     if (!frosted) return ClipRRect(borderRadius: shape, child: box);
     // The tab pill: frosted glass, a live blur of what is behind it. It sits
     // in the shell, never inside a fade, so it draws the same every frame.
+    // Opening or closing ([VReveal]): the blur, the tint and what's on it
+    // ease in together.
+    final t = VReveal.of(context);
+    final sigma = (blur ?? VPalette.of(context).blur) * t;
     return ClipRRect(
       borderRadius: shape,
       child: BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: blur ?? VPalette.of(context).blur,
-          sigmaY: blur ?? VPalette.of(context).blur,
-        ),
-        child: box,
+        filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+        child: Opacity(opacity: t, child: box),
       ),
     );
   }
+}
+
+/// A glass page opening or closing ([showOverlayPage]'s `glass`): how far
+/// in it is, 0–1. Frosted [VGlass] under it eases its blur, tint and
+/// contents in with it, rather than the page being faded as a whole: a
+/// blur inside a fade (or a motion blur) sees nothing of what's behind it,
+/// so it would show unblurred and only snap in at the end.
+class VReveal extends InheritedNotifier<Animation<double>> {
+  const VReveal({
+    super.key,
+    required Animation<double> animation,
+    required super.child,
+  }) : super(notifier: animation);
+
+  /// How far in; 1 with no reveal going on.
+  static double of(BuildContext context) =>
+      (context.dependOnInheritedWidgetOfExactType<VReveal>()?.notifier?.value ??
+              1)
+          .clamp(0.0, 1.0);
+}
+
+/// What isn't glass on a glass page (its dim, say), faded in with the
+/// [VReveal] over it.
+class VRevealFade extends StatelessWidget {
+  const VRevealFade({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      Opacity(opacity: VReveal.of(context), child: child);
 }
 
 /// How panels ([VGlass]) are filled: see-through or solid. Set over the
@@ -830,7 +862,7 @@ class VClearGlass extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(
-          color: VInk.of(context).withValues(alpha: 0.1),
+          color: VInk.of(context).withValues(alpha: 0.1 * VReveal.of(context)),
           width: 0.8,
         ),
       ),

@@ -54,6 +54,7 @@ Future<AttachChoice?> showAttachSheet(
   context,
   (_) => AttachSheet(recent: recent),
   fast: true,
+  glass: true,
 );
 
 class AttachSheet extends StatefulWidget {
@@ -80,8 +81,10 @@ class _AttachSheetState extends State<AttachSheet> {
             onTap: () => Navigator.of(context)
                 .pop(_picked.isEmpty ? null : AttachRecent(List.of(_picked))),
             // A light dim: the chat stays there behind the glass.
-            child: ColoredBox(
-              color: VPalette.of(context).popupScrim.withValues(alpha: 0.25),
+            child: VRevealFade(
+              child: ColoredBox(
+                color: VPalette.of(context).popupScrim.withValues(alpha: 0.25),
+              ),
             ),
           ),
         ),

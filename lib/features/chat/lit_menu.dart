@@ -169,7 +169,9 @@ class _LitMenuState extends State<LitMenu> {
   }
 }
 
-/// A small pop: a fade with a slight grow from the message's side.
+/// A small pop: a fade with a slight grow from the message's side. The
+/// fade is the glass's own ([VReveal]): faded as a whole, its blur would
+/// show nothing behind it till the end, then snap in.
 class _Pop extends StatelessWidget {
   const _Pop({
     required this.animation,
@@ -188,8 +190,8 @@ class _Pop extends StatelessWidget {
       curve: Curves.easeOutBack,
       reverseCurve: Curves.easeInCubic,
     );
-    return FadeTransition(
-      opacity: CurvedAnimation(
+    return VReveal(
+      animation: CurvedAnimation(
         parent: animation,
         curve: const Interval(0, 0.6, curve: Curves.easeOut),
       ),
