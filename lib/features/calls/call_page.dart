@@ -218,11 +218,21 @@ class _CallPageState extends ConsumerState<CallPage>
   StreamSubscription<CallUpdate>? _updates;
   bool _done = false;
 
+  /// Connected, then the network went: still on, "Connecting…" where the
+  /// time goes till it's back.
+  bool _reconnecting = false;
+
   void _onUpdate(CallUpdate u) {
     if (!mounted) return;
     switch (u.phase) {
       case CallPhase.connected:
-        if (_stage != CallStage.connected) _connect();
+        if (_stage != CallStage.connected) {
+          _connect();
+        } else if (_reconnecting) {
+          setState(() => _reconnecting = false);
+        }
+      case CallPhase.reconnecting:
+        setState(() => _reconnecting = true);
       case CallPhase.ended:
         _finish(u.why);
       case CallPhase.ringing || CallPhase.connecting:
@@ -615,6 +625,7 @@ class _CallPageState extends ConsumerState<CallPage>
               video: _video && _stage == CallStage.connected,
               partner: partner,
               length: _stage == CallStage.connected ? _length : null,
+              reconnecting: _reconnecting,
               remote: _link?.remoteView(),
               local: _cameraOff ? null : _link?.localView(mirror: _front),
               onOpen: () {
@@ -757,6 +768,7 @@ class _CallPageState extends ConsumerState<CallPage>
         child: _VideoCall(
           partner: partner,
           length: _length,
+          reconnecting: _reconnecting,
           muted: _muted,
           cameraOff: _cameraOff,
           front: _front,
@@ -784,7 +796,7 @@ class _CallPageState extends ConsumerState<CallPage>
             _link?.cameraOff(_cameraOff);
           },
           onEnd: _end,
-          chrome: _chrome,
+          chrome: _chrome || _reconnecting,
           onToggle: () => setState(() {
             _chrome = !_chrome;
             if (!_chrome) {
@@ -986,7 +998,13 @@ class _CallPageState extends ConsumerState<CallPage>
       const SizedBox(height: 16),
       Text(p.name, style: VText.doto(36, weight: 900, height: 1)),
       const SizedBox(height: 18),
-      Text(mss(_length), style: VText.doto(52, weight: 900, height: 1)),
+      if (_reconnecting)
+        SizedBox(
+          height: 52,
+          child: Center(child: Text('Connecting…', style: _quiet(17))),
+        )
+      else
+        Text(mss(_length), style: VText.doto(52, weight: 900, height: 1)),
       const SizedBox(height: 10),
       Row(
         mainAxisSize: MainAxisSize.min,
@@ -997,7 +1015,7 @@ class _CallPageState extends ConsumerState<CallPage>
         ],
       ),
       const SizedBox(height: 12),
-      const _Signal(level: 3),
+      _Signal(level: _reconnecting ? 0 : 3),
     ],
   );
 
@@ -1205,6 +1223,7 @@ class _VideoCall extends StatelessWidget {
   const _VideoCall({
     required this.partner,
     required this.length,
+    this.reconnecting = false,
     required this.muted,
     required this.cameraOff,
     required this.front,
@@ -1246,6 +1265,9 @@ class _VideoCall extends StatelessWidget {
   final Widget? local;
   final Person partner;
   final Duration length;
+
+  /// Lost the connection: "Connecting…" where the time goes.
+  final bool reconnecting;
   final bool muted;
   final bool cameraOff;
   final bool front;
@@ -1422,7 +1444,7 @@ class _VideoCall extends StatelessWidget {
                               style: VText.doto(17, weight: 700, height: 1.1),
                             ),
                             Text(
-                              mss(length),
+                              reconnecting ? 'Connecting…' : mss(length),
                               style: VText.doto(13).copyWith(
                                 color: VColors.white.withValues(alpha: 0.75),
                               ),
@@ -1549,6 +1571,7 @@ class _Island extends StatefulWidget {
     required this.onOpen,
     required this.onEnd,
     this.length,
+    this.reconnecting = false,
     this.remote,
     this.local,
   });
@@ -1556,6 +1579,9 @@ class _Island extends StatefulWidget {
   final bool video;
   final Person partner;
   final Duration? length;
+
+  /// Lost the connection: "Connecting…" where the time goes.
+  final bool reconnecting;
   final Widget? remote;
   final Widget? local;
   final VoidCallback onOpen;
@@ -1701,8 +1727,12 @@ class _IslandState extends State<_Island> {
                       style: VText.inter(13, weight: 600),
                     ),
                     Text(
-                      length == null ? 'Ringing…' : mss(length),
-                      style: length == null
+                      length == null
+                          ? 'Ringing…'
+                          : widget.reconnecting
+                          ? 'Connecting…'
+                          : mss(length),
+                      style: length == null || widget.reconnecting
                           ? VText.inter(12)
                           : VText.doto(14, weight: 700),
                     ),

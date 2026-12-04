@@ -31,6 +31,7 @@ sealed class Envelope {
       video: j['video'] as bool? ?? false,
       sdp: j['sdp'] as String?,
       sdpType: j['sdpType'] as String?,
+      n: (j['n'] as num?)?.toInt(),
     ),
     'theme' => ThemeEnvelope(
       ChatTheme.fromJson((j['theme'] as Map).cast<String, Object?>()),
@@ -97,6 +98,7 @@ class CallEnvelope extends Envelope {
     this.video = false,
     this.sdp,
     this.sdpType,
+    this.n,
   });
 
   final String op;
@@ -104,6 +106,10 @@ class CallEnvelope extends Envelope {
   final bool video;
   final String? sdp;
   final String? sdpType;
+
+  /// Which try at reconnecting a 'reoffer' or 'reanswer' is (each answer
+  /// goes with its own offer).
+  final int? n;
 
   @override
   Map<String, Object?> toJson() => {
@@ -113,6 +119,7 @@ class CallEnvelope extends Envelope {
     'video': video,
     'sdp': ?sdp,
     'sdpType': ?sdpType,
+    'n': ?n,
   };
 }
 

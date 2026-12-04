@@ -92,6 +92,25 @@ void main() {
     expect(Envelope.fromJson({'type': 'future-thing'}), isNull);
   });
 
+  test("a reconnect's offer and answer keep which try they are", () {
+    final back =
+        Envelope.fromJson(
+              const CallEnvelope(
+                op: 'reoffer',
+                id: 'c',
+                sdp: 'v=0',
+                sdpType: 'offer',
+                n: 3,
+              ).toJson(),
+            )!
+            as CallEnvelope;
+    expect((back.op, back.id, back.sdp, back.n), ('reoffer', 'c', 'v=0', 3));
+    final plain =
+        Envelope.fromJson(const CallEnvelope(op: 'end', id: 'c').toJson())!
+            as CallEnvelope;
+    expect(plain.n, isNull);
+  });
+
   test('the conversation is kept on the phone across restarts', () async {
     final dir = await Directory.systemTemp.createTemp('august-store');
     addTearDown(() => dir.delete(recursive: true));

@@ -306,6 +306,35 @@ void main() {
     await close(t);
   });
 
+  testWidgets('the network goes mid-call: "Connecting…", still on; back', (
+    t,
+  ) async {
+    Push.accepted('c4', video: false);
+    final link = _Link();
+    final c = await open(t, link: link);
+    await frames(t);
+    link.say(const CallUpdate(CallPhase.connected));
+    await frames(t, 2100);
+    expect(find.text('0:02'), findsOneWidget);
+
+    link.say(const CallUpdate(CallPhase.reconnecting));
+    await frames(t);
+    expect(find.text('Connecting…'), findsOneWidget);
+    expect(find.text('0:02'), findsNothing);
+    // Still on: the call, its controls, its time still counting.
+    expect(c.read(callSessionProvider)?.id, 'c4');
+    expect(find.text('End'), findsOneWidget);
+
+    link.say(const CallUpdate(CallPhase.connected));
+    await frames(t);
+    expect(find.text('Connecting…'), findsNothing);
+    expect(find.text('0:03'), findsOneWidget);
+    link.say(const CallUpdate(CallPhase.ended, CallEnd.hungUp));
+    await frames(t);
+    expect(t.takeException(), isNull);
+    await close(t);
+  });
+
   testWidgets(
     'opened by its ringing notification: the call rings, over the PIN lock',
     (t) async {

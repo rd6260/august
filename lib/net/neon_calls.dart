@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -13,6 +14,11 @@ import 'wire.dart';
 /// and either side can decline or end. Each SDP waits for its ICE
 /// candidates first, so two messages are enough to connect. Only public
 /// STUN is used (no TURN server), so some networks can't connect.
+///
+/// A call that loses its connection (a blip, Wi-Fi to mobile data) isn't
+/// over: it says "Connecting…" and the caller offers an ICE restart (new
+/// candidates, for the network there is now) every few seconds, the other
+/// phone answering each, until it's back or [holdFor] has gone by.
 class NeonCalls implements CallLink {
   NeonCalls(this.b) {
     _signals = b.callSignals.stream.listen(_on);
@@ -37,6 +43,12 @@ class NeonCalls implements CallLink {
   /// How long a call rings before it's "no answer".
   static const ringFor = Duration(seconds: 45);
 
+  /// How long a call that lost its connection keeps trying to get back.
+  static const holdFor = Duration(seconds: 60);
+
+  /// Between tries at reconnecting.
+  static const retryEvery = Duration(seconds: 8);
+
   RTCPeerConnection? _pc;
   MediaStream? _local;
   final local = RTCVideoRenderer();
@@ -51,6 +63,23 @@ class NeonCalls implements CallLink {
   String? _expected;
   Timer? _ringOut;
   bool _connected = false;
+
+  /// We rang: we make the offers, a reconnect's too.
+  bool _caller = false;
+
+  /// Connected, then lost: finding the way back.
+  bool _reconnecting = false;
+  Timer? _giveUp;
+  Timer? _retry;
+  Timer? _nudge;
+
+  /// Our last try at reconnecting (the caller's is its 'reoffer').
+  int _try = 0;
+
+  /// The other phone's: the newest 'reoffer' in, and the last answered.
+  int _offered = 0;
+  int _answered = 0;
+  Future<void> _reanswers = Future.value();
 
   @override
   Stream<CallUpdate> get updates => _updates.stream;
@@ -104,19 +133,32 @@ class NeonCalls implements CallLink {
       if (e.streams.isNotEmpty) remote.srcObject = e.streams.first;
     };
     pc.onConnectionState = (s) {
+      if (_pc != pc) return;
       switch (s) {
         case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
-          _connected = true;
-          // Again now it's negotiated: some encoders ignore it before.
-          unawaited(() async {
-            for (final s in await pc.getSenders()) {
-              if (s.track?.kind == 'video') await _sharpen(s);
-            }
-          }());
-          _ringOut?.cancel();
+          final back = _reconnecting;
+          _back();
+          if (!back) {
+            _connected = true;
+            // Again now it's negotiated: some encoders ignore it before.
+            unawaited(() async {
+              for (final s in await pc.getSenders()) {
+                if (s.track?.kind == 'video') await _sharpen(s);
+              }
+            }());
+            _ringOut?.cancel();
+          }
           _say(const CallUpdate(CallPhase.connected));
+        // Often a blip that mends itself; if not, it's restarted.
+        case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected
+            when _connected:
+          _lost();
         case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
-          unawaited(_close(CallEnd.failed, tell: true));
+          if (_connected) {
+            _lost(now: true);
+          } else {
+            unawaited(_close(CallEnd.failed, tell: true));
+          }
         default:
           break;
       }
@@ -147,21 +189,139 @@ class NeonCalls implements CallLink {
     }
   }
 
-  /// The local description once its candidates are in (or after 4 s).
-  Future<RTCSessionDescription> _gathered(RTCPeerConnection pc) async {
+  /// Sets the local description with [describe], then gives it once its
+  /// candidates are in (or after 4 s). Listening from before it's set: a
+  /// restart's gathering starts over, and the state from the last one
+  /// still says "complete".
+  Future<RTCSessionDescription> _gathered(
+    RTCPeerConnection pc,
+    Future<void> Function() describe,
+  ) async {
     final done = Completer<void>();
-    if (pc.iceGatheringState ==
-        RTCIceGatheringState.RTCIceGatheringStateComplete) {
-      done.complete();
-    }
     pc.onIceGatheringState = (s) {
       if (s == RTCIceGatheringState.RTCIceGatheringStateComplete &&
           !done.isCompleted) {
         done.complete();
       }
     };
+    await describe();
     await done.future.timeout(const Duration(seconds: 4), onTimeout: () {});
     return (await pc.getLocalDescription())!;
+  }
+
+  /// The connection's gone mid-call: "Connecting…", and tries to get it
+  /// back, [now] or in a moment (a blip often mends itself), till
+  /// [holdFor] is up.
+  void _lost({bool now = false}) {
+    if (_pc == null) return;
+    if (!_reconnecting) {
+      _reconnecting = true;
+      _say(const CallUpdate(CallPhase.reconnecting));
+      _giveUp = Timer(holdFor, () {
+        // Over here at once; telling them may wait on the network.
+        final id = _id;
+        unawaited(_close(CallEnd.failed));
+        if (id != null) {
+          unawaited(b.post(MailKind.call, CallEnvelope(op: 'end', id: id)));
+        }
+      });
+      // The set-up's mail may be slow over a live socket that's finding
+      // its own way back: look in the inbox as well.
+      _nudge = Timer.periodic(
+        const Duration(seconds: 2),
+        (_) => b.wake?.call(),
+      );
+    }
+    _retry?.cancel();
+    _retry = Timer(
+      now ? Duration.zero : const Duration(seconds: 2),
+      () => unawaited(_tryAgain()),
+    );
+  }
+
+  /// Connected again (or ended): no more tries.
+  void _back() {
+    _reconnecting = false;
+    _giveUp?.cancel();
+    _retry?.cancel();
+    _nudge?.cancel();
+  }
+
+  /// One try at reconnecting, every [retryEvery] till it's back: the
+  /// caller offers an ICE restart; the other phone asks it to.
+  Future<void> _tryAgain() async {
+    final pc = _pc;
+    final id = _id;
+    if (pc == null || id == null || !_reconnecting) return;
+    final n = ++_try;
+    // The next one's set now: a post can hang (up to 30 s) on a network
+    // that's gone, and shouldn't hold it up once there's one again.
+    _retry = Timer(retryEvery, () => unawaited(_tryAgain()));
+    if (_caller) {
+      await _reoffer(pc, id, n);
+    } else {
+      try {
+        await b.post(MailKind.call, CallEnvelope(op: 'reconnect', id: id));
+      } on Object {
+        // The next try.
+      }
+    }
+  }
+
+  /// The caller's ICE restart, try [n]: an offer with fresh candidates.
+  Future<void> _reoffer(RTCPeerConnection pc, String id, int n) async {
+    try {
+      await pc.restartIce();
+      final offer = await _gathered(
+        pc,
+        () async => pc.setLocalDescription(await pc.createOffer()),
+      );
+      if (n != _try || _pc != pc) return;
+      await b.post(
+        MailKind.call,
+        CallEnvelope(
+          op: 'reoffer',
+          id: id,
+          video: _video,
+          sdp: offer.sdp,
+          sdpType: offer.type,
+          n: n,
+        ),
+      );
+    } on Object {
+      // The next try.
+    }
+  }
+
+  /// The other phone: answers the caller's restart [e], the newest only.
+  Future<void> _reanswer(CallEnvelope e) async {
+    final pc = _pc;
+    final n = e.n ?? 0;
+    if (pc == null || e.id != _id || n < _offered || n <= _answered) return;
+    _answered = n;
+    try {
+      await pc.setRemoteDescription(
+        RTCSessionDescription(e.sdp, e.sdpType ?? 'offer'),
+      );
+      final answer = await _gathered(
+        pc,
+        () async => pc.setLocalDescription(await pc.createAnswer()),
+      );
+      if (_pc != pc) return;
+      await b.post(
+        MailKind.call,
+        CallEnvelope(
+          op: 'reanswer',
+          id: e.id,
+          video: _video,
+          sdp: answer.sdp,
+          sdpType: answer.type,
+          n: n,
+        ),
+      );
+    } on Object {
+      // The caller tries again.
+    }
   }
 
   @override
@@ -176,6 +336,7 @@ class NeonCalls implements CallLink {
   Future<void> dial({required bool video, required String id}) async {
     _id = id;
     _video = video;
+    _caller = true;
     _connected = false;
     _say(const CallUpdate(CallPhase.ringing));
     // Rings the other phone now: small enough to ride in its push (the
@@ -186,8 +347,10 @@ class NeonCalls implements CallLink {
     );
     try {
       final pc = await _open(video: video);
-      await pc.setLocalDescription(await pc.createOffer());
-      final offer = await _gathered(pc);
+      final offer = await _gathered(
+        pc,
+        () async => pc.setLocalDescription(await pc.createOffer()),
+      );
       final sent = await b.post(
         MailKind.call,
         CallEnvelope(
@@ -226,14 +389,17 @@ class NeonCalls implements CallLink {
     _ringing = null;
     _id = offer.id;
     _video = offer.video;
+    _caller = false;
     _say(const CallUpdate(CallPhase.connecting));
     try {
       final pc = await _open(video: offer.video);
       await pc.setRemoteDescription(
         RTCSessionDescription(offer.sdp, offer.sdpType ?? 'offer'),
       );
-      await pc.setLocalDescription(await pc.createAnswer());
-      final answer = await _gathered(pc);
+      final answer = await _gathered(
+        pc,
+        () async => pc.setLocalDescription(await pc.createAnswer()),
+      );
       await b.post(
         MailKind.call,
         CallEnvelope(
@@ -260,6 +426,24 @@ class NeonCalls implements CallLink {
         await _pc!.setRemoteDescription(
           RTCSessionDescription(e.sdp, e.sdpType ?? 'answer'),
         );
+      // Reconnecting (see [_lost]).
+      case 'reoffer' when e.id == _id && _pc != null && !_caller:
+        _offered = max(_offered, e.n ?? 0);
+        _reanswers = _reanswers.then((_) => _reanswer(e));
+      case 'reanswer' when e.id == _id && _pc != null && _caller && e.n == _try:
+        try {
+          await _pc!.setRemoteDescription(
+            RTCSessionDescription(e.sdp, e.sdpType ?? 'answer'),
+          );
+        } on Object {
+          // The next try.
+        }
+      // The other phone lost us; we may not have noticed yet.
+      case 'reconnect' when e.id == _id && _pc != null && _caller:
+        if (!_reconnecting) {
+          final pc = _pc!;
+          unawaited(_reoffer(pc, e.id, ++_try));
+        }
       case 'decline' when e.id == _id:
         await _close(CallEnd.declined);
       case 'end' when e.id == _id || e.id == _ringing?.id || e.id == _expected:
@@ -287,6 +471,8 @@ class NeonCalls implements CallLink {
       await b.post(MailKind.call, CallEnvelope(op: 'end', id: id));
     }
     _ringOut?.cancel();
+    _back();
+    _try = _offered = _answered = 0;
     _id = null;
     _expected = null;
     final pc = _pc;

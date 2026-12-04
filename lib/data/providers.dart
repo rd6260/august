@@ -231,8 +231,9 @@ abstract interface class RoundCamera {
 
 final roundCameraProvider = Provider<RoundCamera?>((ref) => null);
 
-/// How a call is going.
-enum CallPhase { ringing, connecting, connected, ended }
+/// How a call is going. [reconnecting]: connected, then the network went
+/// (a blip, Wi-Fi to mobile data): it's still on, finding its way back.
+enum CallPhase { ringing, connecting, connected, reconnecting, ended }
 
 /// Why a call ended.
 enum CallEnd { hungUp, theyHungUp, declined, noAnswer, failed }
