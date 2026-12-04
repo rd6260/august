@@ -156,7 +156,9 @@ class DoodlesPage extends ConsumerWidget {
       VQuiet(child: _build(context, ref));
 
   Widget _build(BuildContext context, WidgetRef ref) {
-    final doodles = ref.watch(doodlesProvider);
+    // The one last drawn on (by either of you) first.
+    final doodles = [...ref.watch(doodlesProvider)]
+      ..sort((a, b) => b.editedAt.compareTo(a.editedAt));
     final partner = ref.watch(pairingProvider).partner.name;
     final pinned = ref.watch(widgetDoodleProvider);
     return VTabPage(
