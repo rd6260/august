@@ -19,6 +19,17 @@ class MainActivity : FlutterActivity() {
         /// The screen that's open now, if any.
         private var shown: MainActivity? = null
 
+        /// The app lock is set (SecureWindow.lock): no picture of August in
+        /// Recents, and a cover over it while it's away, so coming back
+        /// shows the lock screen, never the chat first.
+        private var locking = false
+
+        /// The cover's colour: the theme's paper, behind the lock screen.
+        private var coverColor = android.graphics.Color.BLACK
+
+        /// "Hide in recent apps" (C36): FLAG_SECURE.
+        private var secure = false
+
         /// August is on screen (resumed): NativePush stays quiet.
         @Volatile
         var visible = false
@@ -93,6 +104,7 @@ class MainActivity : FlutterActivity() {
         // A call's engine kept running: Dart is listening already.
         val running = engine != null
         super.onCreate(savedInstanceState)
+        applyWindow()
         // Opened by sharing photos or videos to August.
         ShareIntake.handle(this, intent)
         callChoice(intent, running)
@@ -156,9 +168,58 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /// Over August while it's away with the app lock set: put on as it
+    /// leaves the screen, taken off once Dart has drawn what comes back
+    /// (the lock screen, or the chat within "Lock after").
+    private var cover: android.view.View? = null
+    private val uncoverAnyway = Runnable { uncover() }
+
+    /// Recents' picture and FLAG_SECURE, as the lock and "Hide in recent
+    /// apps" say. Before Android 13 Recents can only be kept out by
+    /// FLAG_SECURE (which blocks screenshots too).
+    private fun applyWindow() {
+        val modern = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
+        if (modern) setRecentsScreenshotEnabled(!locking)
+        val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        if (secure || (locking && !modern)) window.addFlags(flag) else window.clearFlags(flag)
+    }
+
+    private fun uncover() {
+        window.decorView.removeCallbacks(uncoverAnyway)
+        val c = cover ?: return
+        cover = null
+        (c.parent as? android.view.ViewGroup)?.removeView(c)
+    }
+
     override fun onResume() {
         super.onResume()
         visible = true
+        // Dart takes it off once it has drawn; this only if it never says.
+        if (cover != null) {
+            window.decorView.removeCallbacks(uncoverAnyway)
+            window.decorView.postDelayed(uncoverAnyway, 2000)
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Flutter shows its last frame (the chat) again the moment August
+        // is back, before Dart hears it's back and locks: covered till then.
+        if (locking && cover == null) {
+            val c = android.view.View(this).apply {
+                setBackgroundColor(coverColor)
+                // Taps meant for the lock screen don't reach the chat.
+                isClickable = true
+            }
+            cover = c
+            addContentView(
+                c,
+                android.view.ViewGroup.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
     }
 
     override fun onPause() {
@@ -361,7 +422,8 @@ class MainActivity : FlutterActivity() {
                 }
             }
         // "Hide in recent apps" (C36): FLAG_SECURE blanks August in the
-        // app switcher and blocks screenshots of it.
+        // app switcher and blocks screenshots of it. The app lock keeps it
+        // out of Recents too, and covers it while away.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "august/window")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -380,14 +442,22 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "secure" -> {
-                        val on = call.arguments as? Boolean ?: true
+                        secure = call.arguments as? Boolean ?: true
+                        runOnUiThread { applyWindow() }
+                        result.success(null)
+                    }
+                    "lock" -> {
+                        locking = call.argument<Boolean>("on") ?: false
+                        call.argument<Number>("color")?.let { coverColor = it.toInt() }
                         runOnUiThread {
-                            if (on) {
-                                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-                            } else {
-                                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-                            }
+                            applyWindow()
+                            cover?.setBackgroundColor(coverColor)
+                            if (!locking) uncover()
                         }
+                        result.success(null)
+                    }
+                    "uncover" -> {
+                        runOnUiThread { uncover() }
                         result.success(null)
                     }
                     // Settings › Notifications › Turn on, once Android

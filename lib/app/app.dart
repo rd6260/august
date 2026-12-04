@@ -67,6 +67,27 @@ class _AugustAppState extends ConsumerState<AugustApp> {
       settingsProvider.select((s) => s.hideInRecents),
       (_, on) => unawaited(SecureWindow.set(on)),
     );
+    // The app lock: out of Recents, and covered while away (in the
+    // theme's paper, behind the lock screen).
+    void lockWindow() {
+      final s = ref.read(sessionProvider);
+      unawaited(
+        SecureWindow.lock(
+          on: s.paired && s.pin.isNotEmpty,
+          paper: ref.read(chatThemeProvider).palette.paper,
+        ),
+      );
+    }
+
+    lockWindow();
+    ref.listenManual(
+      sessionProvider.select((s) => s.paired && s.pin.isNotEmpty),
+      (_, _) => lockWindow(),
+    );
+    ref.listenManual(
+      chatThemeProvider.select((t) => t.palette.paper),
+      (_, _) => lockWindow(),
+    );
     // Open: what the notifications said is on screen now.
     unawaited(ref.read(clearNotificationsProvider)());
     // The home screen widget follows the picked doodle.
@@ -91,11 +112,13 @@ class _AugustAppState extends ConsumerState<AugustApp> {
         unawaited(ref.read(clearNotificationsProvider)());
         final left = _left;
         _left = null;
-        if (left == null) return;
-        final after = ref.read(settingsProvider).lockAfter.duration;
-        if (DateTime.now().difference(left) >= after) {
+        if (left != null &&
+            DateTime.now().difference(left) >=
+                ref.read(settingsProvider).lockAfter.duration) {
           ref.read(sessionProvider.notifier).lock();
         }
+        // Covered while away (app lock set): off once this is drawn.
+        unawaited(SecureWindow.uncover());
       },
     );
   }
