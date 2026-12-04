@@ -201,6 +201,7 @@ class NeonBackend {
       }),
       chatThemeProvider.overrideWith(() => _StoredTheme(store)),
       togetherProvider.overrideWith(() => _StoredTogether(store)),
+      draftProvider.overrideWith(() => _StoredDraft(store)),
       doodleRepositoryProvider.overrideWithValue(_StoredDoodles(store)),
       stickerRepositoryProvider.overrideWithValue(_StoredStickers(store)),
       reactionRepositoryProvider.overrideWithValue(_StoredReactions(store)),
@@ -240,6 +241,22 @@ class _StoredTheme extends ChatThemeNotifier {
     super.set(theme);
     _store
       ..theme = theme
+      ..changed();
+  }
+}
+
+/// The composer's unsent text, kept with the conversation.
+class _StoredDraft extends DraftNotifier {
+  _StoredDraft(this._store);
+  final LocalStore _store;
+
+  @override
+  String build() => _store.draft;
+
+  @override
+  void keep(String text) {
+    _store
+      ..draft = text
       ..changed();
   }
 }
@@ -506,6 +523,9 @@ class NeonChatRepository implements ChatRepository {
               AppLifecycleState.paused ||
               AppLifecycleState.detached:
             _sayWhere();
+            // Written now, not in a moment: August may be killed in the
+            // background (the composer's draft, typed just before).
+            unawaited(b.store.flush());
           case AppLifecycleState.inactive:
             break;
         }

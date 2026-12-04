@@ -648,6 +648,8 @@ class ChatPageState extends ConsumerState<ChatPage> {
               padding: EdgeInsets.only(bottom: lift),
               child: Composer(
                 enabled: !session.decoy,
+                // The decoy chat never shows (or keeps) the real draft.
+                draft: session.decoy ? '' : ref.read(draftProvider),
                 voice: ref.watch(voiceProvider),
                 roundCamera: ref.watch(roundCameraProvider),
                 partner: partner.name,
@@ -657,6 +659,9 @@ class ChatPageState extends ConsumerState<ChatPage> {
                 actions: ComposerActions(
                   onSendText: (t) => _send(TextBody(t)),
                   onTyping: (on) => ref.read(chatRepositoryProvider).typing(on),
+                  onDraft: session.decoy
+                      ? null
+                      : ref.read(draftProvider.notifier).set,
                   onSendVoice: (len, {path, wave}) => _send(
                     VoiceBody(
                       length: len,

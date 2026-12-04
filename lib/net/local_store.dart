@@ -56,6 +56,9 @@ class LocalStore {
   /// before pairing, say): sent once the chat is connected.
   bool togetherUnsent = false;
 
+  /// What's typed in the composer and not sent yet.
+  String draft = '';
+
   /// The sticker library (null until first saved: August starts it empty).
   List<StickerPack>? stickers;
 
@@ -141,6 +144,7 @@ class LocalStore {
     final day = j['together'] as String?;
     together = day == null ? null : DateTime.parse(day);
     togetherUnsent = (j['togetherUnsent'] as bool?) ?? false;
+    draft = (j['draft'] as String?) ?? '';
     unseen = [for (final id in (j['unseen'] as List?) ?? const []) '$id'];
     recentStickers = [
       for (final raw in (j['recentStickers'] as List?) ?? const [])
@@ -177,6 +181,7 @@ class LocalStore {
     'widgetDoodle': widgetDoodle,
     'together': together,
     'togetherUnsent': togetherUnsent,
+    'draft': draft,
     'unseen': unseen,
     'recentStickers': recentStickers,
     'recentReactions': recentReactions,
@@ -232,6 +237,7 @@ class LocalStore {
       null => null,
     },
     'togetherUnsent' => togetherUnsent,
+    'draft' => draft,
     'unseen' => unseen,
     'recentStickers' => [
       for (final s in recentStickers)
@@ -363,6 +369,7 @@ class LocalStore {
     since = null;
     together = null;
     togetherUnsent = false;
+    draft = '';
     securityCode = const [];
     messages = const [];
     await flush();

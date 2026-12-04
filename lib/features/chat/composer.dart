@@ -34,6 +34,7 @@ class ComposerActions {
     this.onRemoveMedia,
     this.onAddMedia,
     this.onTyping,
+    this.onDraft,
   });
 
   final void Function(String text) onSendText;
@@ -53,6 +54,9 @@ class ComposerActions {
 
   /// Text started or stopped being there (the partner's typing dots).
   final void Function(bool typing)? onTyping;
+
+  /// What's typed and not sent yet changed: kept as the draft.
+  final ValueChanged<String>? onDraft;
 }
 
 /// The chat's composer (C16).
@@ -70,9 +74,13 @@ class Composer extends StatefulWidget {
     this.enabled = true,
     this.voice,
     this.roundCamera,
+    this.draft = '',
   });
 
   final ComposerActions actions;
+
+  /// What was typed and not sent last time (the draft): there to go on with.
+  final String draft;
   final Message? replyTo;
   final String partner;
 
@@ -174,11 +182,18 @@ class ComposerState extends State<Composer> with WidgetsBindingObserver {
     _focus.addListener(() {
       if (_focus.hasFocus) _risen = false;
     });
-    var was = false;
+    _text.text = widget.draft;
+    var was = _typing;
+    var kept = _text.text;
     _text.addListener(() {
       setState(() {});
       if (_typing || was) widget.actions.onTyping?.call(_typing);
       was = _typing;
+      // The text itself, not the cursor moving.
+      if (_text.text != kept) {
+        kept = _text.text;
+        widget.actions.onDraft?.call(kept);
+      }
     });
   }
 

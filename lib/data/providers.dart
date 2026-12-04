@@ -484,6 +484,27 @@ final togetherSinceProvider = Provider<DateTime>(
       ref.watch(pairingProvider.select((p) => p.since)),
 );
 
+/// What's typed in the chat's composer and not sent yet: still there
+/// after a reconnect, or August closed and opened again. Cleared by
+/// sending it (or deleting the text).
+final draftProvider = NotifierProvider<DraftNotifier, String>(
+  DraftNotifier.new,
+);
+
+class DraftNotifier extends Notifier<String> {
+  @override
+  String build() => '';
+
+  void set(String text) {
+    if (text == state) return;
+    state = text;
+    keep(text);
+  }
+
+  /// Keeps [text] on this phone (Neon).
+  void keep(String text) {}
+}
+
 // Session: pairing, lock and decoy.
 
 final sessionProvider = NotifierProvider<SessionNotifier, Session>(

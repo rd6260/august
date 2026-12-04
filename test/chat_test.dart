@@ -332,4 +332,42 @@ void main() {
     expect(tester.takeException(), isNull);
     await close(tester);
   });
+
+  testWidgets('an unsent draft is there again when August is opened again', (
+    tester,
+  ) async {
+    final c = await open(tester);
+    await tester.enterText(find.byType(EditableText), 'still deciding');
+    await settle(tester);
+    expect(c.read(draftProvider), 'still deciding');
+    // August closed and opened again (the same kept state).
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: c, child: const AugustApp()),
+    );
+    await settle(tester);
+    expect(find.text('still deciding'), findsOneWidget);
+    // Sent: the draft goes.
+    await tester.tap(
+      find.byWidgetPredicate((w) => w is VIconView && w.icon == VIcon.send),
+    );
+    await settle(tester);
+    expect(c.read(draftProvider), isEmpty);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('the decoy chat never shows the real draft', (tester) async {
+    final c = await open(tester);
+    await tester.enterText(find.byType(EditableText), 'for her eyes only');
+    await settle(tester);
+    c
+        .read(sessionProvider.notifier)
+        .set(c.read(sessionProvider).copyWith(decoy: true));
+    await settle(tester);
+    expect(find.text('for her eyes only'), findsNothing);
+    expect(c.read(draftProvider), 'for her eyes only');
+    await close(tester);
+  });
 }
