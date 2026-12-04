@@ -202,9 +202,16 @@ void main() {
     final poke = find.byWidgetPredicate(
       (w) => w is VIconView && w.icon == VIcon.poke,
     );
+    // A tap opens the moments; a poke is one of them.
     await tester.tap(poke.first);
     await settle(tester);
-    expect(c.read(messagesProvider).last.body, isA<MomentBody>());
+    expect(find.text('Hug'), findsOneWidget);
+    await tester.tap(find.text('Poke').last);
+    await settle(tester);
+    expect(
+      (c.read(messagesProvider).last.body as MomentBody).moment,
+      VMoment.poke,
+    );
     // Shruti pokes back: nothing covers the chat. Hers comes in as a
     // message, live with the reply (no Close), and her emoji fly up
     // through the chat. (Yours is in the chat the same way, without it.)
@@ -221,7 +228,7 @@ void main() {
     expect(find.textContaining('Shruti poked you'), findsWidgets);
     expect(find.text('POKE'), findsNWidgets(2));
 
-    await tester.longPress(poke.first);
+    await tester.tap(poke.first);
     await settle(tester);
     expect(find.text('Hug'), findsOneWidget);
     await tester.tap(find.text('Hug'));
@@ -245,7 +252,7 @@ void main() {
     final poke = find.byWidgetPredicate(
       (w) => w is VIconView && w.icon == VIcon.poke,
     );
-    await tester.longPress(poke.first);
+    await tester.tap(poke.first);
     await settle(tester);
     await tester.tap(find.text(VMoment.brokenHeart.label));
     await settle(tester, 1500);

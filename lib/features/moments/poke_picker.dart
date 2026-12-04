@@ -13,12 +13,18 @@ import '../../core/widgets/v_ink.dart';
 import '../../data/providers.dart';
 import '../common/overlay.dart';
 
-/// Opens the poke picker under the header's poke button (C24) and returns
-/// the moment picked.
+/// Opens the moments under the header's poke button (C24) and returns the
+/// one picked: a floating card of the chat's clear frosted glass, as its
+/// plus menu, over a light dim.
 Future<VMoment?> showPokePicker(
   BuildContext context, {
   required String partner,
-}) => showOverlayPage<VMoment>(context, (_) => PokePicker(partner: partner));
+}) => showOverlayPage<VMoment>(
+  context,
+  (_) => PokePicker(partner: partner),
+  fast: true,
+  glass: true,
+);
 
 class PokePicker extends ConsumerStatefulWidget {
   const PokePicker({super.key, required this.partner});
@@ -69,7 +75,12 @@ class _PokePickerState extends ConsumerState<PokePicker> {
         Positioned.fill(
           child: GestureDetector(
             onTap: () => Navigator.of(context).pop(),
-            child: ColoredBox(color: VPalette.of(context).popupScrim),
+            // Light: the chat stays there behind the glass.
+            child: VRevealFade(
+              child: ColoredBox(
+                color: VPalette.of(context).popupScrim.withValues(alpha: 0.25),
+              ),
+            ),
           ),
         ),
         Positioned(
@@ -86,11 +97,8 @@ class _PokePickerState extends ConsumerState<PokePicker> {
               alignment: Alignment.topRight,
               child: child,
             ),
-            child: VGlass(
+            child: VClearGlass(
               radius: 28,
-              tint: VPalette.of(context).glassSheet,
-              blur: 14,
-              border: false,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
                 child: Column(

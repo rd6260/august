@@ -362,12 +362,12 @@ class ChatPageState extends ConsumerState<ChatPage> {
     _play(m, v.length, from: at);
   }
 
-  Future<void> _poke({bool pick = false}) async {
+  /// The moments, to pick one to send.
+  Future<void> _poke() async {
     final cd = ref.read(momentCooldownProvider.notifier);
     final partner = ref.read(pairingProvider).partner.name;
-    final m = pick
-        ? await showPokePicker(context, partner: partner)
-        : VMoment.poke;
+    unawaited(HapticFeedback.selectionClick());
+    final m = await showPokePicker(context, partner: partner);
     if (m == null || !mounted) return;
     if (cd.send(m)) {
       // Its card in the chat says it went: no toast.
@@ -588,8 +588,7 @@ class ChatPageState extends ConsumerState<ChatPage> {
             lastSeen: session.decoy
                 ? DateTime.now().subtract(const Duration(days: 1))
                 : pairing.lastSeen,
-            onPoke: session.decoy ? null : () => _poke(),
-            onPokeHold: session.decoy ? null : () => _poke(pick: true),
+            onPoke: session.decoy ? null : _poke,
             onCall: session.decoy
                 ? null
                 : (video) => hooks.call(context, ref, video: video),
@@ -746,15 +745,15 @@ class _Header extends StatelessWidget {
     required this.presence,
     required this.lastSeen,
     required this.onPoke,
-    required this.onPokeHold,
     required this.onCall,
   });
 
   final Person partner;
   final Presence presence;
   final DateTime? lastSeen;
+
+  /// Opens the moments (a poke among them).
   final VoidCallback? onPoke;
-  final VoidCallback? onPokeHold;
   final void Function(bool video)? onCall;
 
   @override
@@ -816,16 +815,8 @@ class _Header extends StatelessWidget {
         const SizedBox(width: 8),
         Semantics(
           button: true,
-          label: 'Poke, hold for more',
-          child: GestureDetector(
-            onLongPress: onPokeHold == null
-                ? null
-                : () {
-                    HapticFeedback.mediumImpact();
-                    onPokeHold!();
-                  },
-            child: VCircleButton(icon: VIcon.poke, size: 40, onTap: onPoke),
-          ),
+          label: 'Send a moment',
+          child: VCircleButton(icon: VIcon.poke, size: 40, onTap: onPoke),
         ),
       ],
     );
