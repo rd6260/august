@@ -15,6 +15,7 @@ import '../../core/widgets/v_glass.dart';
 import '../../core/widgets/v_ink.dart';
 import '../../core/widgets/v_list.dart';
 import '../../core/widgets/v_page.dart';
+import '../../core/widgets/v_surface.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../platform/data_home.dart';
@@ -33,6 +34,7 @@ Future<Sticker?> makeSticker(BuildContext context, WidgetRef ref) async {
   final from = await showChoiceSheet<String>(
     context,
     title: 'Make a sticker',
+    clear: true,
     choices: const [
       Choice('photo', 'From a photo', icon: VIcon.image),
       Choice('doodle', 'From a doodle', icon: VIcon.doodle),
@@ -44,6 +46,7 @@ Future<Sticker?> makeSticker(BuildContext context, WidgetRef ref) async {
   final pick = await showChoiceSheet<Doodle>(
     context,
     title: 'Which doodle?',
+    clear: true,
     choices: [
       for (final d in doodles)
         Choice(
@@ -134,13 +137,15 @@ class _DoodleStickerSheetState extends ConsumerState<_DoodleStickerSheet> {
         Positioned.fill(
           child: GestureDetector(
             onTap: () => Navigator.of(context).pop(),
-            child: ColoredBox(color: VPalette.of(context).popupScrim),
+            child: ColoredBox(
+              color: VPalette.of(context).popupScrim.withValues(alpha: 0.25),
+            ),
           ),
         ),
         Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
+          left: 10,
+          right: 10,
+          bottom: MediaQuery.paddingOf(context).bottom + 10,
           child: _SheetFrame(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -164,6 +169,7 @@ class _DoodleStickerSheetState extends ConsumerState<_DoodleStickerSheet> {
                 ),
                 const SizedBox(height: 14),
                 VListSection(
+                  quiet: true,
                   children: [
                     VListRow(
                       title: 'Add to pack',
@@ -177,6 +183,7 @@ class _DoodleStickerSheetState extends ConsumerState<_DoodleStickerSheet> {
                         final p = await showChoiceSheet<String>(
                           context,
                           title: 'Add to pack',
+                          clear: true,
                           choices: [
                             for (final p in packs.where((p) => p.id != 'saved'))
                               Choice(p.id, p.name),
@@ -288,6 +295,7 @@ class _PhotoStickerPageState extends ConsumerState<PhotoStickerPage> {
     final text = await showVSheet<String>(
       context,
       title: 'Caption',
+      clear: true,
       builder: (context) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -339,200 +347,207 @@ class _PhotoStickerPageState extends ConsumerState<PhotoStickerPage> {
   @override
   Widget build(BuildContext context) {
     final partner = ref.watch(pairingProvider).partner.name;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        const VVeil(),
-        SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    VCircleButton(
-                      icon: VIcon.close,
-                      size: 44,
-                      onTap: () => Navigator.of(context).pop(),
-                    ),
-                    Expanded(
-                      child: Text(
-                        'New sticker',
-                        textAlign: TextAlign.center,
-                        style: VText.inter(15, weight: 600),
+    // The chat's clean look: soft buttons and tools, no outlines.
+    return VQuiet(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const VVeil(),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      VCircleButton(
+                        icon: VIcon.close,
+                        size: 44,
+                        onTap: () => Navigator.of(context).pop(),
                       ),
-                    ),
-                    VCircleButton(
-                      icon: VIcon.undo,
-                      size: 44,
-                      onTap: () => _cut?.undo(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                Expanded(
-                  child: _Checker(
-                    child: _cut != null
-                        ? Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              CutoutCanvas(
-                                cut: _cut!,
-                                brush: switch (_tool) {
-                                  _Cut.erase => true,
-                                  _Cut.restore => false,
-                                  _ => null,
-                                },
-                              ),
-                              if (_cut!.cutting)
-                                const Center(child: DotLoader()),
-                            ],
-                          )
-                        : widget.path != null
-                        ? const Center(child: DotLoader())
-                        : Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              Container(
-                                width: 230,
-                                height: 270,
-                                decoration: BoxDecoration(
-                                  borderRadius: stickerRadius(0, 230, 270),
-                                  border: _outline
-                                      ? Border.all(
-                                          color: VColors.white,
-                                          width: 6,
-                                        )
-                                      : null,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: VColors.black.withValues(
-                                        alpha: 0.4,
-                                      ),
-                                      blurRadius: 30,
-                                      offset: const Offset(0, 10),
-                                    ),
-                                  ],
+                      Expanded(
+                        child: Text(
+                          'New sticker',
+                          textAlign: TextAlign.center,
+                          style: VText.inter(15, weight: 600),
+                        ),
+                      ),
+                      VCircleButton(
+                        icon: VIcon.undo,
+                        size: 44,
+                        onTap: () => _cut?.undo(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  Expanded(
+                    child: _Checker(
+                      child: _cut != null
+                          ? Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                CutoutCanvas(
+                                  cut: _cut!,
+                                  brush: switch (_tool) {
+                                    _Cut.erase => true,
+                                    _Cut.restore => false,
+                                    _ => null,
+                                  },
                                 ),
-                                child: ArtBox(
-                                  art: widget.art,
-                                  path: widget.path,
-                                  radius: stickerRadius(0, 230, 270),
-                                ),
-                              ),
-                              if (_tool == _Cut.auto)
-                                IgnorePointer(
-                                  child: Container(
-                                    width: 250,
-                                    height: 290,
-                                    decoration: BoxDecoration(
-                                      borderRadius: stickerRadius(0, 250, 290),
-                                      border: Border.all(
-                                        color: VColors.black,
-                                        width: 1.5,
+                                if (_cut!.cutting)
+                                  const Center(child: DotLoader()),
+                              ],
+                            )
+                          : widget.path != null
+                          ? const Center(child: DotLoader())
+                          : Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                Container(
+                                  width: 230,
+                                  height: 270,
+                                  decoration: BoxDecoration(
+                                    borderRadius: stickerRadius(0, 230, 270),
+                                    border: _outline
+                                        ? Border.all(
+                                            color: VColors.white,
+                                            width: 6,
+                                          )
+                                        : null,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: VColors.black.withValues(
+                                          alpha: 0.4,
+                                        ),
+                                        blurRadius: 30,
+                                        offset: const Offset(0, 10),
                                       ),
-                                    ),
+                                    ],
+                                  ),
+                                  child: ArtBox(
+                                    art: widget.art,
+                                    path: widget.path,
+                                    radius: stickerRadius(0, 230, 270),
                                   ),
                                 ),
-                              if (_caption.isNotEmpty)
-                                Positioned(
-                                  bottom: 28,
-                                  child: Transform.rotate(
-                                    angle: -4 * math.pi / 180,
+                                if (_tool == _Cut.auto)
+                                  IgnorePointer(
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 4,
-                                      ),
+                                      width: 250,
+                                      height: 290,
                                       decoration: BoxDecoration(
-                                        color: VColors.white,
-                                        borderRadius: BorderRadius.circular(
-                                          999,
+                                        borderRadius: stickerRadius(
+                                          0,
+                                          250,
+                                          290,
+                                        ),
+                                        border: Border.all(
+                                          color: VColors.black,
+                                          width: 1.5,
                                         ),
                                       ),
-                                      child: Text(
-                                        _caption,
-                                        style: VText.doto(
-                                          22,
-                                          weight: 700,
-                                        ).copyWith(color: VColors.black),
+                                    ),
+                                  ),
+                                if (_caption.isNotEmpty)
+                                  Positioned(
+                                    bottom: 28,
+                                    child: Transform.rotate(
+                                      angle: -4 * math.pi / 180,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: VColors.white,
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          _caption,
+                                          style: VText.doto(
+                                            22,
+                                            weight: 700,
+                                          ).copyWith(color: VColors.black),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                            ],
-                          ),
+                              ],
+                            ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    for (final (t, icon, label) in [
-                      (_Cut.auto, VIcon.cutOut, 'Auto cut'),
-                      (_Cut.erase, VIcon.eraser, 'Erase'),
-                      (_Cut.restore, VIcon.doodle, 'Restore'),
-                      (_Cut.text, VIcon.text, 'Text'),
-                    ])
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      for (final (t, icon, label) in [
+                        (_Cut.auto, VIcon.cutOut, 'Auto cut'),
+                        (_Cut.erase, VIcon.eraser, 'Erase'),
+                        (_Cut.restore, VIcon.doodle, 'Restore'),
+                        (_Cut.text, VIcon.text, 'Text'),
+                      ])
+                        _Tool(
+                          icon: icon,
+                          label: label,
+                          on: _tool == t,
+                          onTap: () {
+                            if (_cut == null) {
+                              // The mock: pretend tools.
+                              setState(() {
+                                _tool = t;
+                                if (t == _Cut.text) {
+                                  _caption = _caption.isEmpty ? 'us!!' : '';
+                                }
+                              });
+                              return;
+                            }
+                            switch (t) {
+                              case _Cut.auto:
+                                unawaited(_autoCut());
+                              case _Cut.text:
+                                unawaited(_editCaption());
+                              case _Cut.erase || _Cut.restore:
+                                setState(() => _tool = t);
+                            }
+                          },
+                        ),
                       _Tool(
-                        icon: icon,
-                        label: label,
-                        on: _tool == t,
+                        icon: VIcon.outline,
+                        label: 'Outline',
+                        on: _outline,
                         onTap: () {
-                          if (_cut == null) {
-                            // The mock: pretend tools.
-                            setState(() {
-                              _tool = t;
-                              if (t == _Cut.text) {
-                                _caption = _caption.isEmpty ? 'us!!' : '';
-                              }
-                            });
-                            return;
-                          }
-                          switch (t) {
-                            case _Cut.auto:
-                              unawaited(_autoCut());
-                            case _Cut.text:
-                              unawaited(_editCaption());
-                            case _Cut.erase || _Cut.restore:
-                              setState(() => _tool = t);
-                          }
+                          setState(() => _outline = !_outline);
+                          _cut?.setOutline(_outline);
                         },
                       ),
-                    _Tool(
-                      icon: VIcon.outline,
-                      label: 'Outline',
-                      on: _outline,
-                      onTap: () {
-                        setState(() => _outline = !_outline);
-                        _cut?.setOutline(_outline);
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                Row(
-                  children: [
-                    Expanded(
-                      child: VButton.secondary(
-                        'Save',
-                        onPressed: () => _save(send: false),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: VButton.secondary(
+                          'Save',
+                          onPressed: () => _save(send: false),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: VButton.primary(
-                        'Send to $partner',
-                        onPressed: () => _save(send: true),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: VButton.primary(
+                          'Send to $partner',
+                          onPressed: () => _save(send: true),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -578,10 +593,15 @@ class _Checker extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     height: height,
-    decoration: BoxDecoration(
+    // A faint edge, as the chat's glass has, not an outline.
+    foregroundDecoration: BoxDecoration(
       borderRadius: BorderRadius.circular(20),
-      border: Border.all(color: VInk.of(context)),
+      border: Border.all(
+        color: VInk.of(context).withValues(alpha: 0.1),
+        width: 0.8,
+      ),
     ),
+    decoration: BoxDecoration(borderRadius: BorderRadius.circular(20)),
     clipBehavior: Clip.antiAlias,
     child: CustomPaint(
       painter: _CheckerPainter(),
@@ -607,45 +627,38 @@ class _CheckerPainter extends CustomPainter {
   bool shouldRepaint(_CheckerPainter old) => false;
 }
 
-/// The glass sheet frame these sticker sheets share.
+/// The card these sticker sheets share, as the chat's plus menu: frosted
+/// glass, what's behind blurred through it, a soft handle, no outlines.
 class _SheetFrame extends StatelessWidget {
   const _SheetFrame({required this.child});
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => VGlass(
-    radius: 28,
-    borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-    tint: VPalette.of(context).glassSheet,
-    blur: 14,
-    border: false,
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: VInk.of(context))),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(
-                    color: VInk.of(context),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
+  Widget build(BuildContext context) => VClearGlass(
+    radius: 32,
+    child: MediaQuery.removePadding(
+      context: context,
+      removeBottom: true,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: VInk.of(context).withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(2),
                 ),
               ),
-              child,
-            ],
-          ),
+            ),
+            child,
+          ],
         ),
       ),
     ),

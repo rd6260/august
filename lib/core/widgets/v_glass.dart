@@ -536,45 +536,74 @@ class _OutsideClipper extends CustomClipper<Path> {
   bool shouldReclip(_OutsideClipper old) => old.pill != pill;
 }
 
-/// Shows a glass bottom sheet with a handle and an eyebrow title.
+/// Shows a glass bottom sheet with a handle and an eyebrow title; [clear]
+/// floats it as the chat's plus menu ([VSheet.clear]).
 Future<T?> showVSheet<T>(
   BuildContext context, {
   required String title,
   required WidgetBuilder builder,
+  bool clear = false,
 }) {
   // Away with the keyboard, and the focus, so closing the sheet doesn't
   // bring the keyboard back.
   FocusManager.instance.primaryFocus?.unfocus();
   return showCupertinoModalPopup<T>(
     context: context,
-    barrierColor: VPalette.of(context).popupScrim,
-    // A blur that rides the sheet up, gone once it's in place.
-    builder: (context) => VMotionBlur(
-      animation: ModalRoute.of(context)?.animation ?? kAlwaysCompleteAnimation,
-      sigma: 4,
-      child: VSheet(title: title, child: builder(context)),
-    ),
+    // Clear: a light dim, what's behind stays there behind the glass.
+    barrierColor: clear
+        ? VPalette.of(context).popupScrim.withValues(alpha: 0.25)
+        : VPalette.of(context).popupScrim,
+    builder: (context) {
+      final route =
+          ModalRoute.of(context)?.animation ?? kAlwaysCompleteAnimation;
+      final sheet = VSheet(title: title, clear: clear, child: builder(context));
+      // Clear: its frosted glass eases in itself as it rises ([VReveal]);
+      // a motion blur over it would leave it unblurred till the end.
+      if (clear) {
+        return VReveal(
+          animation: CurvedAnimation(parent: route, curve: Curves.easeOut),
+          child: sheet,
+        );
+      }
+      // A blur that rides the sheet up, gone once it's in place.
+      return VMotionBlur(animation: route, sigma: 4, child: sheet);
+    },
   );
 }
 
 /// The glass bottom sheet used by [showVSheet].
 class VSheet extends StatelessWidget {
-  const VSheet({super.key, required this.title, required this.child});
+  const VSheet({
+    super.key,
+    required this.title,
+    required this.child,
+    this.clear = false,
+  });
 
   final String title;
   final Widget child;
 
+  /// As the chat's plus menu: a floating card of frosted glass, inset
+  /// from the edges, over the keyboard or the gesture bar ([VClearGlass]).
+  final bool clear;
+
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.viewInsetsOf(context).bottom;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final screen = MediaQuery.sizeOf(context).height;
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottom),
-      child: ConstrainedBox(
-        // At most 85 % of the screen above the keyboard; the rest scrolls.
-        constraints: BoxConstraints(maxHeight: (screen - bottom) * 0.85),
-        child: Builder(
-          builder: (context) => VGlass(
+    final bottom = clear
+        ? (keyboard > 0 ? keyboard : MediaQuery.paddingOf(context).bottom) + 10
+        : keyboard;
+    Widget card(Widget content) => clear
+        ? VClearGlass(
+            radius: 32,
+            child: MediaQuery.removePadding(
+              context: context,
+              removeBottom: true,
+              child: content,
+            ),
+          )
+        : VGlass(
             radius: VRadius.sheet,
             borderRadius: const BorderRadius.vertical(
               top: Radius.circular(VRadius.sheet),
@@ -583,39 +612,45 @@ class VSheet extends StatelessWidget {
             blur: 14,
             border: false,
             // The clean look: no line along the top.
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: VInk.of(context).withValues(alpha: 0.3),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
+            child: SafeArea(top: false, child: content),
+          );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(clear ? 10 : 0, 0, clear ? 10 : 0, bottom),
+      child: ConstrainedBox(
+        // At most 85 % of the screen above the keyboard; the rest scrolls.
+        constraints: BoxConstraints(maxHeight: (screen - bottom) * 0.85),
+        child: Builder(
+          builder: (context) => card(
+            Padding(
+              padding: EdgeInsets.fromLTRB(16, 10, 16, clear ? 22 : 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: VInk.of(context).withValues(alpha: 0.3),
+                        borderRadius: BorderRadius.circular(2),
                       ),
                     ),
-                    const SizedBox(height: 14),
-                    Padding(
-                      padding: const EdgeInsets.only(left: 4),
-                      child: Text(
-                        title.toUpperCase(),
-                        style: VText.eyebrow.copyWith(
-                          color: VInk.of(context).withValues(alpha: 0.55),
-                        ),
+                  ),
+                  const SizedBox(height: 14),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: Text(
+                      title.toUpperCase(),
+                      style: VText.eyebrow.copyWith(
+                        color: VInk.of(context).withValues(alpha: 0.55),
                       ),
                     ),
-                    const SizedBox(height: 14),
-                    // Long lists (apps, sounds) scroll inside the sheet.
-                    Flexible(child: SingleChildScrollView(child: child)),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 14),
+                  // Long lists (apps, sounds) scroll inside the sheet.
+                  Flexible(child: SingleChildScrollView(child: child)),
+                ],
               ),
             ),
           ),

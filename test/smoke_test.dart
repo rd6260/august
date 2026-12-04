@@ -120,6 +120,7 @@ void main() {
       MockData.stickerPacks()[2].stickers.first,
       from: 'From Shruti',
       chat: true,
+      locate: () => null,
     ),
     'Unpair': (c, r) async => showUnpair(c, r),
     'Voice call': (c, r) async => pushPage<void>(

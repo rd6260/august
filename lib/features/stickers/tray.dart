@@ -17,6 +17,7 @@ import '../../core/widgets/v_surface.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../net/web_memes.dart';
+import '../chat/bubbles.dart' show MessageSpot;
 import '../common/art.dart';
 import '../common/dot_loader.dart';
 import '../common/overlay.dart';
@@ -29,11 +30,42 @@ import 'sticker_menu.dart';
 enum TrayTab { stickers, gifs, memes }
 
 /// The sticker, GIF and meme tray (S1, C26), from the composer's sticker
-/// button. Returns what to send.
+/// button, there at once (as the + menu). Returns what to send.
 Future<Body?> showTray(
   BuildContext context, {
   TrayTab start = TrayTab.stickers,
-}) => showOverlayPage<Body>(context, (_) => Tray(start: start));
+}) => showOverlayPage<Body>(
+  context,
+  (_) => Tray(start: start),
+  fast: true,
+  glass: true,
+);
+
+/// Where the sticker in [cell] sits on screen, for its long-press menu: lit
+/// where it is, as a sticker in the chat ([showStickerMenu]); null once
+/// the cell is gone.
+MessageSpot? _spotIn(BuildContext cell) {
+  if (!cell.mounted) return null;
+  final box = cell.findRenderObject();
+  if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+  final r = box.localToGlobal(Offset.zero) & box.size;
+  final side = math.min(r.width, r.height);
+  return MessageSpot(
+    RRect.fromRectAndRadius(
+      Rect.fromCenter(center: r.center, width: side, height: side),
+      const Radius.circular(18),
+    ),
+    null,
+    true,
+  );
+}
+
+/// The menu's card on the right for a sticker on the right half.
+bool _onRight(BuildContext cell) {
+  final spot = _spotIn(cell);
+  return spot != null &&
+      spot.bubble.center.dx > MediaQuery.sizeOf(cell).width / 2;
+}
 
 class Tray extends ConsumerStatefulWidget {
   const Tray({super.key, this.start = TrayTab.stickers});
@@ -51,67 +83,79 @@ class _TrayState extends ConsumerState<Tray> {
   Widget build(BuildContext context) {
     // About the lower 70 % of the screen, with the chat still showing
     // above it (and never closer than 70 px under the status bar).
-    final top = math.max(
-      MediaQuery.paddingOf(context).top + 70,
-      MediaQuery.sizeOf(context).height * 0.28,
-    );
+    final mq = MediaQuery.of(context);
+    final top = math.max(mq.padding.top + 70, mq.size.height * 0.28);
+    // As the chat's plus menu: a floating card of frosted glass, the chat
+    // blurred through it, over a light dim; soft fills, no outlines.
+    final lift = mq.padding.bottom + 10;
     return Stack(
       children: [
         Positioned.fill(
           child: GestureDetector(
             onTap: () => Navigator.of(context).pop(),
-            child: ColoredBox(color: VPalette.of(context).popupScrim),
+            child: VRevealFade(
+              child: ColoredBox(
+                color: VPalette.of(context).popupScrim.withValues(alpha: 0.25),
+              ),
+            ),
           ),
         ),
         Positioned(
           left: 0,
           right: 0,
-          bottom: 0,
+          bottom: lift,
           top: top,
-          child: VGlass(
-            radius: 28,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            tint: VPalette.of(context).glassSheet,
-            blur: 14,
-            border: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: VInk.of(context).withValues(alpha: 0.3),
-                        borderRadius: BorderRadius.circular(2),
+          child: VClearGlass(
+            radius: 32,
+            // Inside, the card's own bottom: no gesture bar under it, and
+            // the keyboard counted from the card's edge.
+            child: MediaQuery(
+              data: mq.copyWith(
+                padding: mq.padding.copyWith(bottom: 0),
+                viewPadding: mq.viewPadding.copyWith(bottom: 0),
+                viewInsets: mq.viewInsets.copyWith(
+                  bottom: math.max(0, mq.viewInsets.bottom - lift),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: VInk.of(context).withValues(alpha: 0.3),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 14),
-                  VSegmented<TrayTab>(
-                    quiet: true,
-                    segments: const {
-                      TrayTab.stickers: 'Stickers',
-                      TrayTab.gifs: 'GIFs',
-                      TrayTab.memes: 'Memes',
-                    },
-                    value: _tab,
-                    onChanged: (t) => setState(() => _tab = t),
-                  ),
-                  const SizedBox(height: 12),
-                  Expanded(
-                    child: _tab == TrayTab.stickers
-                        ? const _Stickers()
-                        : _Memes(
-                            key: ValueKey(_tab),
-                            kind: _tab == TrayTab.gifs
-                                ? MemeKind.gif
-                                : MemeKind.meme,
-                          ),
-                  ),
-                ],
+                    const SizedBox(height: 14),
+                    VSegmented<TrayTab>(
+                      quiet: true,
+                      segments: const {
+                        TrayTab.stickers: 'Stickers',
+                        TrayTab.gifs: 'GIFs',
+                        TrayTab.memes: 'Memes',
+                      },
+                      value: _tab,
+                      onChanged: (t) => setState(() => _tab = t),
+                    ),
+                    const SizedBox(height: 12),
+                    Expanded(
+                      child: _tab == TrayTab.stickers
+                          ? const _Stickers()
+                          : _Memes(
+                              key: ValueKey(_tab),
+                              kind: _tab == TrayTab.gifs
+                                  ? MemeKind.gif
+                                  : MemeKind.meme,
+                            ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -317,12 +361,18 @@ class _StickersState extends ConsumerState<_Stickers> {
     if (made != null && mounted) _send(made);
   }
 
-  Future<void> _hold(Sticker s, {bool recent = false}) async {
+  Future<void> _hold(
+    Sticker s,
+    BuildContext cell, {
+    bool recent = false,
+  }) async {
     final pick = await showStickerMenu(
       context,
       s,
       from: _fromLabel(s),
       recent: recent,
+      locate: () => _spotIn(cell),
+      fromMe: _onRight(cell),
     );
     if (pick == StickerPick.forget) {
       ref.read(recentStickersProvider.notifier).forget(s.id);
@@ -487,7 +537,7 @@ class _StickersState extends ConsumerState<_Stickers> {
         ),
         Padding(
           padding: EdgeInsets.only(
-            bottom: MediaQuery.paddingOf(context).bottom + 8,
+            bottom: MediaQuery.paddingOf(context).bottom + 14,
             top: 4,
           ),
           child: Text(
@@ -571,19 +621,21 @@ class _StickersState extends ConsumerState<_Stickers> {
               ),
               delegate: SliverChildBuilderDelegate((context, i) {
                 final st = s.stickers[i];
-                return Semantics(
-                  button: true,
-                  label: 'Sticker',
-                  child: GestureDetector(
-                    onLongPress: () => _hold(st, recent: s.recent),
-                    child: VTappable(
-                      onTap: () => _send(st),
-                      child: Center(
-                        child: StickerView(
-                          st,
-                          size: 70,
-                          tilt: ((i * 17) % 14) - 7.0,
-                          border: 3,
+                return Builder(
+                  builder: (cell) => Semantics(
+                    button: true,
+                    label: 'Sticker',
+                    child: GestureDetector(
+                      onLongPress: () => _hold(st, cell, recent: s.recent),
+                      child: VTappable(
+                        onTap: () => _send(st),
+                        child: Center(
+                          child: StickerView(
+                            st,
+                            size: 70,
+                            tilt: ((i * 17) % 14) - 7.0,
+                            border: 3,
+                          ),
                         ),
                       ),
                     ),
@@ -630,10 +682,16 @@ class _WhatsAppState extends ConsumerState<_WhatsApp> {
   Future<void> _send(File f) async =>
       widget.onSend(await WhatsAppStickers.sticker(f));
 
-  Future<void> _hold(File f) async {
+  Future<void> _hold(File f, BuildContext cell) async {
     final s = await WhatsAppStickers.sticker(f);
-    if (!mounted) return;
-    await showStickerMenu(context, s, from: 'From WhatsApp');
+    if (!mounted || !cell.mounted) return;
+    await showStickerMenu(
+      context,
+      s,
+      from: 'From WhatsApp',
+      locate: () => _spotIn(cell),
+      fromMe: _onRight(cell),
+    );
   }
 
   @override
@@ -688,19 +746,21 @@ class _WhatsAppState extends ConsumerState<_WhatsApp> {
           padding: const EdgeInsets.only(bottom: 30),
           children: [
             for (final f in files)
-              Semantics(
-                button: true,
-                label: 'WhatsApp sticker',
-                child: GestureDetector(
-                  onLongPress: () => _hold(f),
-                  child: VTappable(
-                    onTap: () => _send(f),
-                    child: Image.file(
-                      f,
-                      fit: BoxFit.contain,
-                      cacheWidth: 210,
-                      gaplessPlayback: true,
-                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              Builder(
+                builder: (cell) => Semantics(
+                  button: true,
+                  label: 'WhatsApp sticker',
+                  child: GestureDetector(
+                    onLongPress: () => _hold(f, cell),
+                    child: VTappable(
+                      onTap: () => _send(f),
+                      child: Image.file(
+                        f,
+                        fit: BoxFit.contain,
+                        cacheWidth: 210,
+                        gaplessPlayback: true,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      ),
                     ),
                   ),
                 ),
@@ -880,10 +940,7 @@ class _MemesState extends ConsumerState<_Memes> {
             left: 0,
             right: 0,
             bottom: bottom + 14,
-            child: VGlass(
-              radius: 22,
-              tint: VPalette.of(context).glassSheet,
-              blur: 14,
+            child: VClearGlass(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
                 child: Row(

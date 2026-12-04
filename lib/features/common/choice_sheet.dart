@@ -15,16 +15,19 @@ class Choice<T> {
 }
 
 /// A sheet of options to pick from, in the clean look: one soft card, a
-/// muted icon each, and a check on the current one ([selected]).
+/// muted icon each, and a check on the current one ([selected]). [clear]
+/// floats it in the chat's clear glass ([VSheet.clear]).
 Future<T?> showChoiceSheet<T>(
   BuildContext context, {
   required String title,
   required List<Choice<T>> choices,
   T? selected,
+  bool clear = false,
 }) {
   return showVSheet<T>(
     context,
     title: title,
+    clear: clear,
     builder: (context) => ActionGroup(
       rows: [
         for (final c in choices)

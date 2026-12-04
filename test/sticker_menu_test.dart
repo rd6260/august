@@ -10,6 +10,7 @@ import 'package:august/features/chat/lit_menu.dart';
 import 'package:august/features/common/reaction_bar.dart';
 import 'package:august/features/common/sticker_view.dart';
 import 'package:august/features/stickers/sticker_menu.dart';
+import 'package:august/features/stickers/tray.dart';
 
 /// The sticker long-press menu: keep, favourite, and the chat's actions
 /// (react, reply, delete).
@@ -51,6 +52,7 @@ void main() {
         t.element(find.byType(Scrollable).first),
         s,
         from: 'From WhatsApp',
+        locate: () => null,
       ),
     );
     await frames(t);
@@ -86,6 +88,7 @@ void main() {
           t.element(find.byType(Scrollable).first),
           s,
           from: 'Yours',
+          locate: () => null,
         ),
       );
       await frames(t);
@@ -106,6 +109,33 @@ void main() {
         isFalse,
       );
     }
+    expect(t.takeException(), isNull);
+    await close(t);
+  });
+
+  testWidgets('in the tray, a long-press opens the chat\'s menu over it', (
+    t,
+  ) async {
+    await open(t);
+    unawaited(showTray(t.element(find.byType(Scrollable).first)));
+    await frames(t);
+    await t.longPress(
+      find
+          .descendant(
+            // A sticker on the page, not a pack's tab.
+            of: find.descendant(
+              of: find.byType(Tray),
+              matching: find.byType(CustomScrollView),
+            ),
+            matching: find.byType(StickerView),
+          )
+          .first,
+    );
+    await frames(t);
+    // The chat's floating card, lit over the sticker: no second sheet.
+    expect(find.byType(LitMenu), findsOneWidget);
+    expect(find.textContaining(RegExp('(to|from) favourites')), findsOneWidget);
+    expect(find.textContaining(RegExp('favourites|^In "')), findsWidgets);
     expect(t.takeException(), isNull);
     await close(t);
   });
