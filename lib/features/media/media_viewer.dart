@@ -367,6 +367,17 @@ class _MediaViewerState extends State<MediaViewer> {
     if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
   }
 
+  /// How far it's been dragged to close.
+  double _pull = 0;
+
+  void _dragEnd(DragEndDetails d) {
+    if (_pull.abs() > 120 || d.velocity.pixelsPerSecond.dy.abs() > 900) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() => _pull = 0);
+    }
+  }
+
   /// Double-tap: 2.5× where you tapped, or back to fit.
   void _doubleTap() {
     if (_zoomed) {
@@ -409,6 +420,12 @@ class _MediaViewerState extends State<MediaViewer> {
         // one out, which would hold up a video's play and pause.
         onDoubleTapDown: it.video ? null : (d) => _doubleTapAt = d,
         onDoubleTap: i == _at && !it.video ? _doubleTap : null,
+        // Down (or up) and let go: closed. Zoomed, a drag moves the photo.
+        onVerticalDragUpdate: _zoomed
+            ? null
+            : (d) => setState(() => _pull += d.delta.dy),
+        onVerticalDragEnd: _zoomed ? null : _dragEnd,
+        onVerticalDragCancel: () => setState(() => _pull = 0),
         child: InteractiveViewer(
           // Only the photo on screen zooms (one controller).
           transformationController: i == _at ? _zoom : null,
@@ -658,7 +675,7 @@ class _MediaViewerState extends State<MediaViewer> {
       child: IgnorePointer(
         ignoring: !_chrome,
         child: AnimatedOpacity(
-          opacity: _chrome ? 1 : 0,
+          opacity: _chrome && _pull == 0 ? 1 : 0,
           duration: fade,
           child: p.child,
         ),
@@ -669,11 +686,14 @@ class _MediaViewerState extends State<MediaViewer> {
         child: VInkScope(
           ink: VColors.white,
           child: ColoredBox(
-            color: VColors.black,
+            // Fades as it's dragged away, the chat showing through.
+            color: VColors.black.withValues(
+              alpha: (1 - _pull.abs() / 400).clamp(0.0, 1.0),
+            ),
             child: Stack(
               fit: StackFit.expand,
               children: [
-                _pages(),
+                Transform.translate(offset: Offset(0, _pull), child: _pages()),
                 chrome(top),
                 // Only a video has anything down here: its seek bar.
                 if (item.video) chrome(bottom),
